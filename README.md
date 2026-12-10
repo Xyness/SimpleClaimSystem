@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="banner.png" alt="SimpleClaimSystem"/>
+  <img src="https://celestis.dev/banners/simpleclaimsystem.png" alt="SimpleClaimSystem"/>
 </p>
 
 <p align="center">
