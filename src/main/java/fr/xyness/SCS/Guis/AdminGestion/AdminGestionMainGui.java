@@ -69,7 +69,7 @@ public class AdminGestionMainGui implements InventoryHolder {
      */
     public CompletableFuture<Boolean> loadItems(Player player) {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
     	
 	        List<String> lore = new ArrayList<>();
 	        lore.add("§7All owners of the server");

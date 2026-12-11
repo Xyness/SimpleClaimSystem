@@ -67,7 +67,7 @@ public class AdminGestionClaimsGui implements InventoryHolder {
      */
     private CompletableFuture<Boolean> loadItems(Player player, int page, String filter) {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
     	
 	        CPlayer cPlayer = instance.getPlayerMain().getCPlayer(player.getUniqueId());
 	        cPlayer.setFilter(filter);

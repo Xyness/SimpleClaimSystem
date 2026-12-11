@@ -101,7 +101,7 @@ public class ClaimSettingsGui implements InventoryHolder {
      */
     public CompletableFuture<Boolean> loadItems(Claim claim, String role) {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
     	
 	    	// Get player data
 	        CPlayer cPlayer = instance.getPlayerMain().getCPlayer(player.getUniqueId());

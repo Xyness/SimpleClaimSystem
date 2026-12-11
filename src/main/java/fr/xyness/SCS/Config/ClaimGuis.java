@@ -13,7 +13,6 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.ConfigurationSection;
@@ -25,6 +24,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 
 import dev.lone.itemsadder.api.CustomStack;
+import fr.xyness.SCS.Compat;
 import fr.xyness.SCS.SimpleClaimSystem;
 import fr.xyness.SCS.Types.GuiSettings;
 import fr.xyness.SCS.Types.GuiSlot;
@@ -109,7 +109,7 @@ public class ClaimGuis {
     }
     
     /** Stores permissions for clicked slots in GUIs */
-    private Map<String,Map<Integer, String>> guis_items_perms_clicked_slots = new ConcurrentHashMap<>();
+    private volatile Map<String,Map<Integer, String>> guis_items_perms_clicked_slots = new ConcurrentHashMap<>();
     
     /**
      * A map containing the key-to-slot mappings.
@@ -127,8 +127,9 @@ public class ClaimGuis {
     /** Instance of SimpleClaimSystem */
     private SimpleClaimSystem instance;
     
-    public static Map<String,List<GuiSlot>> gui_slots = new ConcurrentHashMap<>();
-    public static Map<String,GuiSettings> gui_settings = new ConcurrentHashMap<>();
+    /** The menus' slots and settings, read from their files: a reload reads them anew, then puts them here at once. */
+    public static volatile Map<String,List<GuiSlot>> gui_slots = new ConcurrentHashMap<>();
+    public static volatile Map<String,GuiSettings> gui_settings = new ConcurrentHashMap<>();
 
     /**
      * Constructor for ClaimGuis.
@@ -233,12 +234,13 @@ public class ClaimGuis {
     }
     
     public void loadGuiSettings() {
-    	guis_items_perms_clicked_slots.clear();
-        guis_items_perms_clicked_slots.put("visitors", new HashMap<>());
-    	guis_items_perms_clicked_slots.put("members", new HashMap<>());
-        guis_items_perms_clicked_slots.put("natural", new HashMap<>());
-        gui_slots.clear();
-        gui_settings.clear();
+    	// Read into new maps, put in use at the end: a menu opened meanwhile finds the ones read before.
+    	Map<String,Map<Integer, String>> clickedSlots = new ConcurrentHashMap<>();
+    	clickedSlots.put("visitors", new HashMap<>());
+    	clickedSlots.put("members", new HashMap<>());
+    	clickedSlots.put("natural", new HashMap<>());
+    	Map<String,List<GuiSlot>> slotsByGui = new ConcurrentHashMap<>();
+    	Map<String,GuiSettings> settingsByGui = new ConcurrentHashMap<>();
         File guisDir = new File(instance.getDataFolder(), "guis");
         if (!guisDir.exists()) {
             guisDir.mkdirs();
@@ -262,7 +264,7 @@ public class ClaimGuis {
                 List<Integer> slots = config.getIntegerList("slots");
                 Collections.sort(slots);
                 GuiSettings guiSettings = new GuiSettings(id_settings++,rows,title,slots);
-                gui_settings.put(gui_name, guiSettings);
+                settingsByGui.put(gui_name, guiSettings);
                 
                 ConfigurationSection configSection = config.getConfigurationSection("items");
                 for (String key : configSection.getKeys(false)) {
@@ -294,37 +296,40 @@ public class ClaimGuis {
                 		for(int slot : configSection.getIntegerList(key + ".slot")) {
                         	if(gui_name.equals("settings")) {
                                 if (settings_name.get("visitors").contains(key)) {
-                                    guis_items_perms_clicked_slots.get("visitors").put(slot, key);
+                                    clickedSlots.get("visitors").put(slot, key);
                                 }
                                 if (settings_name.get("members").contains(key)) {
-                                    guis_items_perms_clicked_slots.get("members").put(slot, key);
+                                    clickedSlots.get("members").put(slot, key);
                                 }
                                 if (settings_name.get("natural").contains(key)) {
-                                    guis_items_perms_clicked_slots.get("natural").put(slot, key);
+                                    clickedSlots.get("natural").put(slot, key);
                                 }
                         	}
                             GuiSlot guiSlot = new GuiSlot(id_slot++, key, slot, mat, custom_model_data, custom_model_data_value, target_title, target_lore, action, custom_head, textures);
-                            gui_slots.computeIfAbsent(gui_name, k -> new ArrayList<>()).add(guiSlot);
+                            slotsByGui.computeIfAbsent(gui_name, k -> new ArrayList<>()).add(guiSlot);
                 		}
                 	} else {
                 		int slot = configSection.getInt(key + ".slot");
                     	if(gui_name.equals("settings")) {
                             if (settings_name.get("visitors").contains(key)) {
-                                guis_items_perms_clicked_slots.get("visitors").put(slot, key);
+                                clickedSlots.get("visitors").put(slot, key);
                             }
                             if (settings_name.get("members").contains(key)) {
-                                guis_items_perms_clicked_slots.get("members").put(slot, key);
+                                clickedSlots.get("members").put(slot, key);
                             }
                             if (settings_name.get("natural").contains(key)) {
-                                guis_items_perms_clicked_slots.get("natural").put(slot, key);
+                                clickedSlots.get("natural").put(slot, key);
                             }
                     	}
                         GuiSlot guiSlot = new GuiSlot(id_slot++, key, slot, mat, custom_model_data, custom_model_data_value, target_title, target_lore, action, custom_head, textures);
-                        gui_slots.computeIfAbsent(gui_name, k -> new ArrayList<>()).add(guiSlot);
+                        slotsByGui.computeIfAbsent(gui_name, k -> new ArrayList<>()).add(guiSlot);
                 	}
                 }
             }
         }
+        guis_items_perms_clicked_slots = clickedSlots;
+        gui_slots = slotsByGui;
+        gui_settings = settingsByGui;
     }
 
     /**
@@ -497,13 +502,24 @@ public class ClaimGuis {
             if(name != null) meta.setDisplayName(name);
             if(lore != null) meta.setLore(lore);
             meta = instance.getGuis().setItemFlag(meta);
-            AttributeModifier modifier = new AttributeModifier(UUID.randomUUID(), "generic.armor", 0, AttributeModifier.Operation.ADD_NUMBER);
-            meta.addAttributeModifier(Attribute.GENERIC_ARMOR, modifier);
+            addArmorModifier(meta);
             item.setItemMeta(meta);
         }
         return item;
     }
-    
+
+    /**
+     * Adds an armor modifier worth nothing to a menu item, which the hidden attributes then hide with the item's own.
+     * The attribute is found by name: GENERIC_ARMOR is ARMOR since 1.21.2.
+     *
+     * @param meta The ItemMeta of the item.
+     */
+    public void addArmorModifier(ItemMeta meta) {
+        if (Compat.ARMOR == null) return;
+        AttributeModifier modifier = new AttributeModifier(UUID.randomUUID(), "generic.armor", 0, AttributeModifier.Operation.ADD_NUMBER);
+        meta.addAttributeModifier(Compat.ARMOR, modifier);
+    }
+
     /**
      * Creates a custom item in the GUI.
      *
@@ -609,11 +625,9 @@ public class ClaimGuis {
      * @return The ItemMeta with the flags set.
      */
     public ItemMeta setItemFlag(ItemMeta meta) {
-    	String version = Bukkit.getVersion();
-        if (!version.contains("1.21")) {
-            meta.addItemFlags(ItemFlag.HIDE_POTION_EFFECTS);
-        } else if ((version.contains("1.20") || version.contains("1.21")) && !version.contains("Spigot")) {
-        	meta.addItemFlags(ItemFlag.HIDE_ITEM_SPECIFICS);
+    	// Whatever this version calls it (HIDE_POTION_EFFECTS, HIDE_ITEM_SPECIFICS, HIDE_ADDITIONAL_TOOLTIP), found by name.
+        if (Compat.HIDE_ADDITIONAL_TOOLTIP != null) {
+            meta.addItemFlags(Compat.HIDE_ADDITIONAL_TOOLTIP);
         }
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_ENCHANTS, ItemFlag.HIDE_DESTROYS, ItemFlag.HIDE_DYE, ItemFlag.HIDE_PLACED_ON, ItemFlag.HIDE_UNBREAKABLE);
         return meta;

@@ -82,7 +82,7 @@ public class ClaimConfirmationGui implements InventoryHolder {
      */
     public CompletableFuture<Boolean> loadItems(double price) {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
 	        
 	        // Items
     		List<GuiSlot> slots = new ArrayList<>(ClaimGuis.gui_slots.get("claim_confirmation"));

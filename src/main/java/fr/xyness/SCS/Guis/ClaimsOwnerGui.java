@@ -82,7 +82,7 @@ public class ClaimsOwnerGui implements InventoryHolder {
      */
     private CompletableFuture<Boolean> loadItems(int page, String filter, String owner) {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
     	
 	    	// Get player data
 	        CPlayer cPlayer = instance.getPlayerMain().getCPlayer(player.getUniqueId());

@@ -91,7 +91,7 @@ public class ClaimMembersGui implements InventoryHolder {
      */
     public CompletableFuture<Boolean> loadItems(Claim claim, int page) {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
     	
 	    	// Get player data
 	    	String playerName = player.getName();

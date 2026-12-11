@@ -80,7 +80,7 @@ public class UnclaimConfirmationGui implements InventoryHolder {
      */
     public CompletableFuture<Boolean> loadItems() {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
 	        
 	        // Items
     		List<GuiSlot> slots = new ArrayList<>(ClaimGuis.gui_slots.get("unclaim_confirmation"));

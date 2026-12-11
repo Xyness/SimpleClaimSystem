@@ -87,7 +87,7 @@ public class AdminGestionClaimGui implements InventoryHolder {
      */
     public CompletableFuture<Boolean> loadItems(Player player, Claim claim, String role) {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
     	
 	        String default_statut_disabled = instance.getLanguage().getMessage("status-disabled");
 	        String default_statut_enabled = instance.getLanguage().getMessage("status-enabled");

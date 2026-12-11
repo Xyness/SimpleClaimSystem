@@ -68,7 +68,7 @@ public class AdminGestionClaimMainGui implements InventoryHolder {
      */
     public CompletableFuture<Boolean> loadItems(Player player, Claim claim) {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
     	
 	        CPlayer cPlayer = instance.getPlayerMain().getCPlayer(player.getUniqueId());
 	        cPlayer.setClaim(claim);

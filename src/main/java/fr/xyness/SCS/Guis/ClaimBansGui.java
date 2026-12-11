@@ -91,7 +91,7 @@ public class ClaimBansGui implements InventoryHolder {
      */
     public CompletableFuture<Boolean> loadItems(Claim claim, int page) {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
     	
 	    	// Get player data
 	        CPlayer cPlayer = instance.getPlayerMain().getCPlayer(player.getUniqueId());

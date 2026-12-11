@@ -97,7 +97,9 @@ public class ClaimGuiEvents implements Listener {
     public void onInventoryClick(InventoryClickEvent event) {
     	Player player = (Player) event.getWhoClicked();
         Inventory inv = event.getClickedInventory();
-        Inventory openInventory = event.getView().getTopInventory();
+        // The top inventory, as the event gives it: InventoryView is an interface since 1.21, and a call on it built
+        // against an older API only works where the server rewrites it.
+        Inventory openInventory = event.getInventory();
 
         if (inv != null) {
         	

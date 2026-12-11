@@ -28,6 +28,7 @@ import org.bukkit.entity.Tameable;
 import org.bukkit.entity.Vehicle;
 import org.bukkit.inventory.InventoryHolder;
 
+import fr.xyness.SCS.Compat;
 import fr.xyness.SCS.Types.WorldMode;
 
 /**
@@ -350,21 +351,18 @@ public class ClaimSettings {
     }
     
     /**
-     * The entity types a configured name stands for: its constant, or its key ("minecraft:oak_boat" or "oak_boat").
-     * BOAT and CHEST_BOAT, single types before 1.21.2, stand for the boats and rafts of every wood.
+     * The entity types a configured name stands for: its constant, under the name it has on this version or the one
+     * it had before or after the 1.20.5 renames (MINECART_CHEST is CHEST_MINECART), or its key ("minecraft:oak_boat"
+     * or "oak_boat"). BOAT and CHEST_BOAT, single types before 1.21.2, stand for the boats and rafts of every wood.
+     * Constants are found by name rather than with EntityType.valueOf, which Paper rewrites for a plugin built against
+     * an older API (BOAT answered the oak boat alone) and does not rewrite with -Dpaper.disableOldApiSupport.
      */
     private static List<EntityType> entityTypes(String configured) {
     	List<EntityType> types = new ArrayList<>();
     	if (configured == null || configured.isBlank()) return types;
     	String name = configured.trim().toUpperCase(Locale.ROOT);
     	if (name.startsWith("MINECRAFT:")) name = name.substring("MINECRAFT:".length());
-    	try {
-    		types.add(EntityType.valueOf(name));
-    		return types;
-    	} catch (IllegalArgumentException ignored) {
-    		// not a constant of this version
-    	}
-    	if (name.equals("BOAT") || name.equals("CHEST_BOAT")) {
+    	if ((name.equals("BOAT") || name.equals("CHEST_BOAT")) && Compat.constant(EntityType.class, name) == null) {
     		boolean chest = name.equals("CHEST_BOAT");
     		for (EntityType type : EntityType.values()) {
     			String n = type.name();
@@ -372,6 +370,11 @@ public class ClaimSettings {
     			if (isChest == chest && (n.endsWith("_BOAT") || n.endsWith("_RAFT"))) types.add(type);
     		}
     		if (!types.isEmpty()) return types;
+    	}
+    	EntityType constant = Compat.entityType(name);
+    	if (constant != null) {
+    		types.add(constant);
+    		return types;
     	}
     	try {
     		@SuppressWarnings("deprecation")

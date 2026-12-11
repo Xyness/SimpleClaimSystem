@@ -20,6 +20,11 @@ import fr.xyness.SCS.Types.CustomSet;
 /**
  * Implementation of the SimpleClaimSystemAPI interface.
  * Provides methods to interact with the claim system and player data.
+ *
+ * <p>The methods that change claims and return a boolean wait for the database. Its work runs on the plugin's own
+ * threads, which never wait for the server thread or a region thread (no chunk is loaded there): called from the
+ * server thread, such a method waits for the database, and cannot deadlock against it. The *Async methods do not
+ * wait.</p>
  */
 public class SimpleClaimSystemAPI_Impl implements SimpleClaimSystemAPI {
 
@@ -107,7 +112,7 @@ public class SimpleClaimSystemAPI_Impl implements SimpleClaimSystemAPI {
 
     @Override
     public Set<Claim> getClaims(World targetWorld) {
-        return instance.getMain().getAllClaims().parallelStream()
+        return instance.getMain().getAllClaims().stream()
                 .filter(claim -> claim.getLocation().getWorld().equals(targetWorld))
                 .collect(Collectors.toSet());
     }

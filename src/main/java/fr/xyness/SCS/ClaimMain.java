@@ -16,10 +16,12 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -56,11 +58,21 @@ import net.md_5.bungee.api.chat.TextComponent;
 
 public class ClaimMain {
 	
-    /** List of claims by chunk (also keeps a parallel coordinate index for thread-safe lookups). */
-    private final ClaimChunkMap listClaims = new ClaimChunkMap();
+    /**
+     * List of claims by chunk (also keeps a parallel coordinate index for thread-safe lookups). A reload builds a new
+     * one and puts it here in one step: the claims read before keep protecting their chunks until then.
+     */
+    private volatile ClaimChunkMap listClaims = new ClaimChunkMap();
 
-    /** Mapping of player uuid to their claims. */
-    private Map<UUID, CustomSet<Claim>> playerClaims = new ConcurrentHashMap<>();
+    /** Mapping of player uuid to their claims (replaced with {@link #listClaims} by a reload). */
+    private volatile Map<UUID, CustomSet<Claim>> playerClaims = new ConcurrentHashMap<>();
+
+    /**
+     * Shared by the tasks that change claims (each holds it while it changes them in memory and in the database),
+     * taken alone by a reload while it reads every claim again and puts them in place: a change is either in what the
+     * reload reads, or made on what it put in place, never lost between the two.
+     */
+    private final ReentrantReadWriteLock claimsLock = new ReentrantReadWriteLock();
     
     /** Key UUID for protected areas */
     public static final UUID SERVER_UUID = UUID.fromString("00000000-0000-0000-0000-000000000000");
@@ -94,13 +106,16 @@ public class ClaimMain {
      * their world loads (a world manager enabled after this plugin), never by creating the world here: a deleted
      * world would be generated again.
      */
-    private final Map<String, List<PendingClaim>> pendingWorldClaims = new ConcurrentHashMap<>();
+    private volatile Map<String, List<PendingClaim>> pendingWorldClaims = new ConcurrentHashMap<>();
 
     /** A claim waiting for its world: what its owner's numbering and names must still count, and how to register it. */
     private record PendingClaim(UUID owner, int id, String name, Consumer<World> register) {}
 
-    /** Whether World#getChunkAt(x, z, false) answers here (it does on Paper, Folia and recent Spigot). */
-    private static volatile boolean lazyChunks = true;
+    /** The claims a load read: by chunk, by owner, and the ones waiting for their world. */
+    private record ClaimMaps(ClaimChunkMap byChunk, Map<UUID, CustomSet<Claim>> byOwner, Map<String, List<PendingClaim>> pending) {}
+
+    /** Whether World#getChunkAt(x, z, false) answers here (it does on Paper, Folia, and Spigot since 1.19.4). */
+    private static volatile boolean lazyChunks = hasLazyChunks();
 
     /** Set of command arguments for /claim. */
     private CustomSet<String> commandArgsClaim = new CustomSet<>(Set.of("add", "autoclaim", "automap", "list",
@@ -128,6 +143,35 @@ public class ClaimMain {
      */
     public ClaimMain(SimpleClaimSystem instance) {
     	this.instance = instance;
+    }
+
+    /**
+     * Runs a task that changes claims on the plugin's own threads, holding {@link #claimsLock} shared: it only waits
+     * while a reload reads the claims again. The task never needs the server thread, so a caller there may wait for
+     * it (the API's synchronous methods do).
+     *
+     * @param task the task
+     * @return its result, once done
+     */
+    private <T> CompletableFuture<T> claimTask(Supplier<T> task) {
+    	return instance.supplyAsync(() -> {
+    		claimsLock.readLock().lock();
+    		try {
+    			return task.get();
+    		} finally {
+    			claimsLock.readLock().unlock();
+    		}
+    	});
+    }
+
+    /** Whether this server has World#getChunkAt(x, z, generate). */
+    private static boolean hasLazyChunks() {
+    	try {
+    		World.class.getMethod("getChunkAt", int.class, int.class, boolean.class);
+    		return true;
+    	} catch (NoSuchMethodException | RuntimeException e) {
+    		return false;
+    	}
     }
     
     /**
@@ -1405,7 +1449,7 @@ public class ClaimMain {
             int cz = key.intValue();
             Bukkit.getRegionScheduler().execute(instance, world, cx, cz, () -> {
                 for (Location loc : locs) {
-                    world.spawnParticle(Particle.REDSTONE, loc, 1, 0, 0, 0, 0, dustOptions);
+                    world.spawnParticle(Compat.DUST, loc, 1, 0, 0, 0, 0, dustOptions);
                 }
             });
         });
@@ -1930,8 +1974,10 @@ public class ClaimMain {
                 }
 
                 CompletableFuture<Void> allOf = CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]));
-                allOf.thenRunAsync(() -> {
-                    task.run();
+                // On the scheduler's threads: the task waits for the chunk's own thread to find its height, which the
+                // plugin's database threads never do (a caller of the API may be waiting for them on that thread).
+                allOf.thenRun(() -> {
+                    instance.executeAsync(task);
                 }).exceptionally(ex -> {
                     instance.getLogger().severe("Failed to complete XClaims import task: " + ex.getMessage());
                     ex.printStackTrace();
@@ -2138,10 +2184,150 @@ public class ClaimMain {
     }
 
     /**
-     * Loads claims from the database.
+     * Loads the claims from the database, when the plugin starts.
      */
     public void loadClaims() {
+    	installClaims(readClaims(true).maps());
+    }
+
+    /** What a reload of the claims did: whether they were read, and the database it replaced (null if none). */
+    public record Reloaded(boolean read, HikariDataSource previous) {}
+
+    /** The claims a load read, and whether it read them all (the database answered to the end). */
+    private record ReadClaims(ClaimMaps maps, boolean complete) {}
+
+    /**
+     * Reads every claim again (/scs reload) and puts them in place of the current ones in one step: the current claims
+     * keep protecting their chunks until then (they used to be cleared first, and nothing was protected until the
+     * database had answered), and the changes asked meanwhile wait for the swap ({@link #claimsLock}). A database the
+     * config now names is put in use in that same step. When the claims cannot be read, the current ones stay, and so
+     * does the database.
+     *
+     * @param replacement the database to read the claims from and to use from now on, or null to keep the current one
+     * @return whether the claims were read, and the database used before when it was replaced (to close once idle)
+     */
+    public Reloaded reloadClaims(HikariDataSource replacement) {
+    	Reloaded result;
+    	if (lazyChunks || Bukkit.isPrimaryThread()) {
+    		result = swapClaims(replacement);
+    	} else {
+    		// Without World#getChunkAt(x, z, false) (before 1.19.4) a claim's chunks are taken from the server thread,
+    		// which a caller of the API there could be keeping busy waiting for the claims: the swap is made there.
+    		CompletableFuture<Reloaded> done = new CompletableFuture<>();
+    		instance.executeSync(() -> {
+    			try {
+    				done.complete(swapClaims(replacement));
+    			} catch (Throwable t) {
+    				done.completeExceptionally(t);
+    			}
+    		});
+    		result = done.join();
+    	}
+    	if (!result.read()) return result;
+    	// A world that loaded while the claims were read registered its claims in the maps replaced since.
+    	for (String worldName : new ArrayList<>(pendingWorldClaims.keySet())) {
+    		World world = Bukkit.getWorld(worldName);
+    		if (world != null) loadPendingClaims(world);
+    	}
+    	refreshMaps();
+    	keepChunksLoaded(listClaims.keySet());
+    	return result;
+    }
+
+    /**
+     * Reads the claims and puts them in place, alone: no claim changes meanwhile.
+     */
+    private Reloaded swapClaims(HikariDataSource replacement) {
+    	claimsLock.writeLock().lock();
+    	HikariDataSource previous = replacement == null ? null : instance.replaceDataSource(replacement);
+    	boolean swapped = false;
+    	try {
+    		ReadClaims read = readClaims(false);
+    		if (!read.complete()) return new Reloaded(false, null);
+    		installClaims(read.maps());
+    		swapped = true;
+    		return new Reloaded(true, previous);
+    	} finally {
+    		// Not read (or failed while reading): the database in use stays the one the current claims come from.
+    		if (!swapped && replacement != null) instance.replaceDataSource(previous);
+    		claimsLock.writeLock().unlock();
+    	}
+    }
+
+    /**
+     * Puts the claims of a load in use, in place of the ones before.
+     */
+    private void installClaims(ClaimMaps maps) {
+    	playerClaims = maps.byOwner();
+    	pendingWorldClaims = maps.pending();
+    	listClaims = maps.byChunk();
+    }
+
+    /**
+     * The markers of the claims on the maps (Dynmap, BlueMap, Pl3xMap), drawn again for the claims as they are now,
+     * or removed when the map is no longer used.
+     */
+    private void refreshMaps() {
+    	CustomSet<Claim> claims = getAllClaims();
+    	if (instance.getDynmap() != null) {
+    		instance.getDynmap().clearMarkers();
+    		if (instance.getSettings().getBooleanSetting("dynmap")) claims.forEach(c -> instance.getDynmap().createClaimZone(c));
+    	}
+    	if (instance.getBluemap() != null) {
+    		if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().reload();
+    		else instance.getBluemap().clearMarkers();
+    	}
+    	if (instance.getPl3xMap() != null) {
+    		if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().reload();
+    		else instance.getPl3xMap().clearMarkers();
+    	}
+    }
+
+    /**
+     * Puts a claim read from the database in claim maps: the ones a load builds, or the current ones (a claim whose
+     * world loads later).
+     *
+     * @param claim the claim
+     * @param byChunk the claims by chunk
+     * @param byOwner the claims by owner
+     * @param show whether its map markers and kept chunks are set now (a reload sets them for every claim at the end)
+     * @param bossBars whether the boss bars of the players in it are updated (not while the claims are read in bulk)
+     */
+    private void addClaim(Claim claim, ClaimChunkMap byChunk, Map<UUID, CustomSet<Claim>> byOwner, boolean show, boolean bossBars) {
+    	Set<Chunk> chunks = claim.getChunks();
+
+    	// Add chunks
+    	chunks.forEach(c -> byChunk.put(c, claim));
+
+    	if (show) {
+    		// Maps
+    		if (instance.getSettings().getBooleanSetting("dynmap") && instance.getDynmap() != null) instance.getDynmap().createClaimZone(claim);
+    		if (instance.getSettings().getBooleanSetting("bluemap") && instance.getBluemap() != null) instance.getBluemap().createClaimZone(claim);
+    		if (instance.getSettings().getBooleanSetting("pl3xmap") && instance.getPl3xMap() != null) instance.getPl3xMap().createClaimZone(claim);
+
+    		// Keep chunks loaded
+    		keepChunksLoaded(chunks);
+    	}
+
+    	// Add claim to owner
+    	if (claim.getOwner() != null) {
+    		byOwner.computeIfAbsent(claim.getUUID(), k -> new CustomSet<>()).add(claim);
+    	}
+
+    	// Enable bossbar
+    	if (bossBars) instance.getBossBars().activateBossBar(chunks);
+    }
+
+    /**
+     * Reads the claims from the database into new maps, the current ones untouched.
+     *
+     * @param starting whether the plugin is starting (each claim's markers and kept chunks are set as it is read)
+     * @return the claims read, and whether the database answered to the end
+     */
+    private ReadClaims readClaims(boolean starting) {
     	instance.getLogger().info("Loading claims...");
+    	ClaimMaps maps = new ClaimMaps(new ClaimChunkMap(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
+    	boolean complete = true;
 
     	StringBuilder natural = new StringBuilder();
     	StringBuilder visitors = new StringBuilder();
@@ -2323,7 +2509,6 @@ public class ClaimMain {
         int protected_areas_count = 0;
         // While the claims are read in bulk, their boss bars wait: each online player's is set once at the end of a
         // reload (a refresh per claim queued one task per claim). A claim registered later, with its world, sets them.
-        boolean[] bulk = {true};
         try (Connection connection = instance.getDataSource().getConnection()) {
             String getQuery = "SELECT * FROM scs_claims_1";
             try (PreparedStatement preparedStatement = connection.prepareStatement(getQuery)) {
@@ -2436,66 +2621,52 @@ public class ClaimMain {
                             e.printStackTrace();
                         }
 
-                        // Registers the claim in its world. Its chunks are known by their coordinates and none is
+                        // Builds the claim in its world. Its chunks are known by their coordinates and none is
                         // loaded: they used to be, one by one, synchronously on Paper, and on Folia a claim was only
                         // protected once every one of its chunks had loaded.
-                        Consumer<World> register = world -> {
+                        Function<World, Claim> build = world -> {
                             Location location = new Location(world, L_X, L_Y, L_Z, L_Yaw, L_Pitch);
                             Set<Chunk> chunks = new CustomSet<>();
                             for (int[] c : coords) {
                                 chunks.add(chunkAt(world, c[0], c[1]));
                             }
-                            Claim claim = new Claim(uuid_owner, chunks, owner, new CustomSet<>(members), location, name, description, new LinkedHashMap<>(perms), sale, price, new CustomSet<>(bans), id);
-
-                            // Add chunks
-                            chunks.forEach(c -> listClaims.put(c, claim));
-
-                            // Maps
-                            if (instance.getSettings().getBooleanSetting("dynmap") && instance.getDynmap() != null) instance.getDynmap().createClaimZone(claim);
-                            if (instance.getSettings().getBooleanSetting("bluemap") && instance.getBluemap() != null) instance.getBluemap().createClaimZone(claim);
-                            if (instance.getSettings().getBooleanSetting("pl3xmap") && instance.getPl3xMap() != null) instance.getPl3xMap().createClaimZone(claim);
-
-                            // Keep chunks loaded
-                            keepChunksLoaded(chunks);
-
-                            // Add claim to owner
-                            if (owner != null) {
-                                playerClaims.computeIfAbsent(uuid_owner, k -> new CustomSet<>()).add(claim);
-                            }
-
-                            // Enable bossbar
-                            if (!bulk[0]) instance.getBossBars().activateBossBar(chunks);
+                            return new Claim(uuid_owner, chunks, owner, new CustomSet<>(members), location, name, description, new LinkedHashMap<>(perms), sale, price, new CustomSet<>(bans), id);
                         };
 
                         // A world that is not loaded is never created here (a deleted world would be generated again):
-                        // its claims wait for it to load, if it ever does.
+                        // its claims wait for it to load, if it ever does, and then join the claims in use at that time.
                         World world = Bukkit.getWorld(world_name);
                         if (world == null) {
-                        	pendingWorldClaims.computeIfAbsent(world_name, k -> Collections.synchronizedList(new ArrayList<>()))
-                        		.add(new PendingClaim(uuid_owner, id, name, register));
+                        	maps.pending().computeIfAbsent(world_name, k -> Collections.synchronizedList(new ArrayList<>()))
+                        		.add(new PendingClaim(uuid_owner, id, name, w -> addClaim(build.apply(w), listClaims, playerClaims, true, true)));
                         	continue;
                         }
                         i[0]++;
-                        register.accept(world);
+                        addClaim(build.apply(world), maps.byChunk(), maps.byOwner(), starting, false);
                     }
                 }
             } catch (SQLException e) {
+                complete = false;
                 instance.getLogger().severe("Failed to query claims from database: " + e.getMessage());
                 e.printStackTrace();
             }
 
         } catch (SQLException e1) {
+            complete = false;
             instance.getLogger().severe("Failed to get database connection for loading claims: " + e1.getMessage());
 			e1.printStackTrace();
 		}
 
-        bulk[0] = false;
+        if (!complete && !starting) {
+        	instance.getLogger().severe("The claims could not be read again: the claims loaded before stay in use.");
+        	return new ReadClaims(maps, false);
+        }
         instance.getLogger().info("Loaded " + getNumberSeparate(String.valueOf(i[0])) + "/" + getNumberSeparate(String.valueOf(max_i)) + " claims (" + getNumberSeparate(String.valueOf(protected_areas_count)) + " protected areas)");
-        if (!pendingWorldClaims.isEmpty()) {
-        	pendingWorldClaims.forEach((worldName, claims) -> instance.getLogger().warning(getNumberSeparate(String.valueOf(claims.size()))
+        if (!maps.pending().isEmpty()) {
+        	maps.pending().forEach((worldName, claims) -> instance.getLogger().warning(getNumberSeparate(String.valueOf(claims.size()))
         			+ " claims are in the world '" + worldName + "', which is not loaded: they will be loaded with it."));
         }
-        return;
+        return new ReadClaims(maps, complete);
     }
 
     /**
@@ -2775,7 +2946,7 @@ public class ClaimMain {
      */
     public CompletableFuture<Boolean> createClaim(Player player, Chunk chunkIn) {
     	Chunk chunk = toStored(chunkIn);
-    	return CompletableFuture.supplyAsync(() -> {
+    	return claimTask(() -> {
             try {
 	    		// Get data
 		        String playerName = player.getName();
@@ -2865,7 +3036,7 @@ public class ClaimMain {
      * @param chunk  the chunk to claim
      */
     public CompletableFuture<Boolean> createAdminClaim(Player player, Chunk chunk) {
-    	return CompletableFuture.supplyAsync(() -> {
+    	return claimTask(() -> {
             try {
 		        // Create default values, name, loc, perms and Claim
 		        String uuid = SERVER_UUID.toString();
@@ -2958,7 +3129,7 @@ public class ClaimMain {
      * @return true if the claims were created successfully, false otherwise
      */
     public CompletableFuture<Boolean> createClaimRadius(Player player, CustomSet<Chunk> chunks, int radius) {
-    	return CompletableFuture.supplyAsync(() -> {
+    	return claimTask(() -> {
             try {
 	            // Get data
 	            String playerName = player.getName();
@@ -3044,7 +3215,7 @@ public class ClaimMain {
      * @return true if the claims were created successfully, false otherwise
      */
     public CompletableFuture<Boolean> createAdminClaimRadius(Player player, CustomSet<Chunk> chunks, int radius) {
-    	return CompletableFuture.supplyAsync(() -> {
+    	return claimTask(() -> {
             try {
 	    		// Get data
 		        String playerName = "*";
@@ -3323,7 +3494,7 @@ public class ClaimMain {
      * @return CompletableFuture<Boolean> indicating success or failure
      */
     public CompletableFuture<Boolean> updatePermsBedrock(Claim claim, Map<String, LinkedHashMap<String, Boolean>> permissionsMap) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	// The form sends only the settings it showed, in its own order. They are merged into the claim's
             	// settings (the hidden ones keep their value), and the whole is written in the order the claims are
@@ -3386,7 +3557,7 @@ public class ClaimMain {
      * @return true if the permission was updated successfully, false otherwise
      */
     public CompletableFuture<Boolean> updatePerm(Claim claim, String permission, boolean value, String role) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
                 // Get the current permissions map for the specified role
                 String roleKey = (role == null ? "natural" : role.toLowerCase());
@@ -3443,7 +3614,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> applyAllSettings(Claim claim) {
-    	return CompletableFuture.supplyAsync(() -> {
+    	return claimTask(() -> {
             try {
             	// Get data
             	UUID uuid = claim.getUUID();
@@ -3491,7 +3662,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> addClaimBan(Claim claim, String name) {
-    	return CompletableFuture.supplyAsync(() -> {
+    	return claimTask(() -> {
             try {
 	        	// Get data
 	        	String claimName = claim.getName();
@@ -3536,7 +3707,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> removeClaimBan(Claim claim, String name) {
-    	return CompletableFuture.supplyAsync(() -> {
+    	return claimTask(() -> {
             try {
 	        	// Get data
 	        	String claimName = claim.getName();
@@ -3578,7 +3749,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> addAllClaimBan(String owner, String name) {
-    	return CompletableFuture.supplyAsync(() -> {
+    	return claimTask(() -> {
             try {
             	
 	            // Get uuid of the owner and target
@@ -3627,7 +3798,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> removeAllClaimBan(String owner, String name) {
-    	return CompletableFuture.supplyAsync(() -> {
+    	return claimTask(() -> {
             try {
             	
 	            // Get uuid of the owner and target
@@ -3671,7 +3842,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> addClaimMember(Claim claim, String name) {
-    	return CompletableFuture.supplyAsync(() -> {
+    	return claimTask(() -> {
             try {
             	
             	// Get data
@@ -3713,7 +3884,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> addAllClaimsMember(String owner, String name) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
 	            
 	            // Get uuid of the owner and target
@@ -3758,7 +3929,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> removeClaimMember(Claim claim, String name) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	// Get data
             	UUID uuid = claim.getUUID();
@@ -3799,7 +3970,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> removeAllClaimsMember(String owner, String name) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
 
 	            // Get uuid of the owner and target
@@ -3842,7 +4013,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> setClaimName(Claim claim, String name) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	
 	        	// Get data and update name
@@ -3889,7 +4060,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> setClaimLocation(Claim claim, Location loc) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	
 	        	// Get data and update loc
@@ -3927,7 +4098,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> deleteClaim(Claim claim) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	// A claim being bought right now stays: unclaimed meanwhile, the buyer's money would be taken for
             	// nothing, or the claim deleted under its new owner.
@@ -4005,7 +4176,7 @@ public class ClaimMain {
      * @return CompletableFuture<Boolean> indicating success or failure
      */
     public CompletableFuture<Boolean> deleteAllClaims(UUID uuid) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
                 
 	            // Update owner claims count
@@ -4063,7 +4234,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> setClaimDescription(Claim claim, String description) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	// Get data
             	UUID uuid = claim.getUUID();
@@ -4102,7 +4273,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> setChunkSale(Claim claim, long price) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	// Get data
             	UUID uuid = claim.getUUID();
@@ -4141,7 +4312,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> delChunkSale(Claim claim) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	// Get data
             	UUID uuid = claim.getUUID();
@@ -4179,7 +4350,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> resetAllOwnerClaimsSettings(String owner) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	// Get data
 	        	String defaultValue = instance.getSettings().getDefaultValuesCode("all");
@@ -4224,7 +4395,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> resetClaimSettings(Claim claim) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	
             	// Get data
@@ -4267,7 +4438,7 @@ public class ClaimMain {
      * @return true if the operation was successful, false otherwise
      */
     public CompletableFuture<Boolean> resetAllPlayerClaimsSettings() {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
 	        	String defaultValue = instance.getSettings().getDefaultValuesCode("all");
 	        	Map<String,LinkedHashMap<String,Boolean>> perm = new HashMap<>(instance.getSettings().getDefaultValues());
@@ -4342,7 +4513,7 @@ public class ClaimMain {
     			player.sendMessage(instance.getLanguage().getMessage("buy-but-not-enough-money"));
     			return;
     		}
-    		CompletableFuture.supplyAsync(() -> transferSoldClaim(claim, buyerId, buyerName, sellerId, oldName, oldId))
+    		claimTask(() -> transferSoldClaim(claim, buyerId, buyerName, sellerId, oldName, oldId))
     			.whenComplete((done, ex) -> {
     				try {
     					String formattedPrice = getPrice(price);
@@ -4481,7 +4652,7 @@ public class ClaimMain {
      * @param msg whether to send a message to the sender
      */
     public CompletableFuture<Boolean> setOwner(String playerName, Claim claim) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
 	            UUID uuidNewOwner = instance.getPlayerMain().getPlayerUUID(playerName);
 	            if (uuidNewOwner == null) return false;
@@ -4577,7 +4748,7 @@ public class ClaimMain {
      * @param owner The owner of the claims
      */
     public CompletableFuture<Boolean> setOwner(String newOwner, CustomSet<Claim> claims, String oldOwner) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
           // The new numbers and names are taken while no other claim is made or changes hands.
           synchronized (claimWriteLock) {
             try {
@@ -4753,7 +4924,7 @@ public class ClaimMain {
      * @return true if the merge process was initiated successfully
      */
     public CompletableFuture<Boolean> removeClaimChunk(Claim claim, Chunk chunk){
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
             	Chunk own;
             	Set<Chunk> chunks;
@@ -4797,9 +4968,11 @@ public class ClaimMain {
      * @return true if the merge process was initiated successfully
      */
     public CompletableFuture<Boolean> addClaimChunk(Claim claim, Chunk chunk){
-        return CompletableFuture.supplyAsync(() -> {
+    	// Here, not in the task: where the server cannot hand out a chunk without loading it (before 1.19.4), it is
+    	// loaded on the caller's thread, never on the plugin's threads.
+    	Chunk stored = toStored(chunk);
+        return claimTask(() -> {
             try {
-            	Chunk stored = toStored(chunk);
             	Set<Chunk> chunks;
             	synchronized (claimWriteLock) {
             		// Checked again where it is written: of two players taking this chunk at once, the second is
@@ -4851,7 +5024,7 @@ public class ClaimMain {
      * @return true if the merge process was initiated successfully
      */
     public CompletableFuture<Boolean> mergeClaims(Claim claim1, CustomSet<Claim> claims) {
-        return CompletableFuture.supplyAsync(() -> {
+        return claimTask(() -> {
             try {
 	            
 	            // Collect chunks from claims and update listClaims map and add new chunks
@@ -4966,7 +5139,7 @@ public class ClaimMain {
 	                        return;
 	                    }
 	                    World world = player.getWorld();
-	                    particleLocations.forEach(location -> world.spawnParticle(Particle.REDSTONE, location, 1, 0, 0, 0, 0, dustOptions));
+	                    particleLocations.forEach(location -> world.spawnParticle(Compat.DUST, location, 1, 0, 0, 0, 0, dustOptions));
 	                    counter++;
 	                }
 	            }.runTaskTimerAsynchronously(instance, 0, 10L);
@@ -5020,7 +5193,7 @@ public class ClaimMain {
 	                        return;
 	                    }
 	                    World world = player.getWorld();
-	                    particleLocations.forEach(location -> world.spawnParticle(Particle.REDSTONE, location, 1, 0, 0, 0, 0, dustOptions));
+	                    particleLocations.forEach(location -> world.spawnParticle(Compat.DUST, location, 1, 0, 0, 0, 0, dustOptions));
 	                    counter++;
 	                }
 	            }.runTaskTimerAsynchronously(instance, 0, 10L);
@@ -5147,12 +5320,12 @@ public class ClaimMain {
                     int yEnd = world.getMaxHeight() - 1;
                     for (int y = yStart; y <= yEnd; y+=2) {
                         for (int x = xStart; x < xEnd; x+=2) {
-                            world.spawnParticle(Particle.REDSTONE, new Location(world, x, y, zStart), 1, 0, 0, 0, 0, dustOptions);
-                            world.spawnParticle(Particle.REDSTONE, new Location(world, x, y, zEnd), 1, 0, 0, 0, 0, dustOptions);
+                            world.spawnParticle(Compat.DUST, new Location(world, x, y, zStart), 1, 0, 0, 0, 0, dustOptions);
+                            world.spawnParticle(Compat.DUST, new Location(world, x, y, zEnd), 1, 0, 0, 0, 0, dustOptions);
                         }
                         for (int z = zStart; z < zEnd; z+=2) {
-                            world.spawnParticle(Particle.REDSTONE, new Location(world, xStart, y, z), 1, 0, 0, 0, 0, dustOptions);
-                            world.spawnParticle(Particle.REDSTONE, new Location(world, xEnd, y, z), 1, 0, 0, 0, 0, dustOptions);
+                            world.spawnParticle(Compat.DUST, new Location(world, xStart, y, z), 1, 0, 0, 0, 0, dustOptions);
+                            world.spawnParticle(Compat.DUST, new Location(world, xEnd, y, z), 1, 0, 0, 0, 0, dustOptions);
                         }
                     }
                     counter[0]++;
@@ -5181,12 +5354,12 @@ public class ClaimMain {
                 int yEnd = world.getMaxHeight() - 1;
                 for (int y = yStart; y <= yEnd; y+=2) {
                     for (int x = xStart; x < xEnd; x+=2) {
-                        world.spawnParticle(Particle.REDSTONE, new Location(world, x, y, zStart), 1, 0, 0, 0, 0, dustOptions);
-                        world.spawnParticle(Particle.REDSTONE, new Location(world, x, y, zEnd), 1, 0, 0, 0, 0, dustOptions);
+                        world.spawnParticle(Compat.DUST, new Location(world, x, y, zStart), 1, 0, 0, 0, 0, dustOptions);
+                        world.spawnParticle(Compat.DUST, new Location(world, x, y, zEnd), 1, 0, 0, 0, 0, dustOptions);
                     }
                     for (int z = zStart; z < zEnd; z+=2) {
-                        world.spawnParticle(Particle.REDSTONE, new Location(world, xStart, y, z), 1, 0, 0, 0, 0, dustOptions);
-                        world.spawnParticle(Particle.REDSTONE, new Location(world, xEnd, y, z), 1, 0, 0, 0, 0, dustOptions);
+                        world.spawnParticle(Compat.DUST, new Location(world, xStart, y, z), 1, 0, 0, 0, 0, dustOptions);
+                        world.spawnParticle(Compat.DUST, new Location(world, xEnd, y, z), 1, 0, 0, 0, 0, dustOptions);
                     }
                 }
 
@@ -5341,7 +5514,7 @@ public class ClaimMain {
     public CompletableFuture<Boolean> isAreaClaimFreeAround(Claim target, int distance, UUID ownerId) {
         if (distance <= 0) return CompletableFuture.completedFuture(true);
         Set<Chunk> chunks = new HashSet<>(target.getChunks());
-        return CompletableFuture.supplyAsync(() -> {
+        return instance.supplyAsync(() -> {
             for (Chunk chunk : chunks) {
                 if (!isAreaClaimFreeSync(chunk, distance, claim -> claim == target || claim.getUUID().equals(ownerId))) return false;
             }
@@ -5359,7 +5532,7 @@ public class ClaimMain {
      * @return A CompletableFuture that resolves to true if there are no conflicting claims, false otherwise.
      */
     public CompletableFuture<Boolean> isAreaClaimFree(Chunk centerChunk, int distance, String playerName) {
-        return CompletableFuture.supplyAsync(() -> isAreaClaimFreeSync(centerChunk, distance, playerName));
+        return instance.supplyAsync(() -> isAreaClaimFreeSync(centerChunk, distance, playerName));
     }
 
     /**
@@ -5371,7 +5544,7 @@ public class ClaimMain {
      * @return A CompletableFuture that resolves to true if there are no conflicting claims, false otherwise.
      */
     public CompletableFuture<Boolean> isAreaClaimFree(Chunk centerChunk, int distance, UUID ownerId) {
-        return CompletableFuture.supplyAsync(() -> isAreaClaimFreeSync(centerChunk, distance, ownerId));
+        return instance.supplyAsync(() -> isAreaClaimFreeSync(centerChunk, distance, ownerId));
     }
 
     /**

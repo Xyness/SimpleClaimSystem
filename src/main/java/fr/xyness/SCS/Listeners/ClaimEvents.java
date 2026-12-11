@@ -108,6 +108,7 @@ import org.bukkit.potion.PotionType;
 import org.bukkit.projectiles.BlockProjectileSource;
 import org.bukkit.util.Vector;
 
+import fr.xyness.SCS.Compat;
 import fr.xyness.SCS.SimpleClaimSystem;
 import fr.xyness.SCS.Types.CPlayer;
 import fr.xyness.SCS.Types.Claim;
@@ -122,12 +123,11 @@ public class ClaimEvents implements Listener {
     /** Instance of SimpleClaimSystem */
     private SimpleClaimSystem instance;
     
-    // Potions effect to cancel
-    private final List<PotionEffectType> NEGATIVE_EFFECTS = new ArrayList<>();
-    
-    /** Bukkit version */
-    private final String bukkitVersion = Bukkit.getVersion();
-    
+    // Potions effect to cancel, found by name: several were renamed in 1.20.5 (HARM is INSTANT_DAMAGE, SLOW is SLOWNESS...),
+    // and the old names, read straight from the code, kept this listener from being made (no protection at all) on a
+    // server that does not rewrite them.
+    private static final List<PotionEffectType> NEGATIVE_EFFECTS = Compat.HARMFUL_EFFECTS;
+
     /** The faces a redstone signal reaches. */
     private static final BlockFace[] REDSTONE_FACES = { BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST };
 
@@ -138,21 +138,6 @@ public class ClaimEvents implements Listener {
      */
     public ClaimEvents(SimpleClaimSystem instance) {
     	this.instance = instance;
-    	
-    	NEGATIVE_EFFECTS.add(PotionEffectType.HARM);
-    	NEGATIVE_EFFECTS.add(PotionEffectType.POISON);
-    	NEGATIVE_EFFECTS.add(PotionEffectType.WITHER);
-    	NEGATIVE_EFFECTS.add(PotionEffectType.SLOW);
-    	NEGATIVE_EFFECTS.add(PotionEffectType.WEAKNESS);
-    	NEGATIVE_EFFECTS.add(PotionEffectType.BLINDNESS);
-    	NEGATIVE_EFFECTS.add(PotionEffectType.HUNGER);
-    	NEGATIVE_EFFECTS.add(PotionEffectType.SLOW_DIGGING);
-    	NEGATIVE_EFFECTS.add(PotionEffectType.LEVITATION);
-    	NEGATIVE_EFFECTS.add(PotionEffectType.CONFUSION);
-    	
-    	if(!bukkitVersion.contains("1.18")) {
-    		NEGATIVE_EFFECTS.add(PotionEffectType.DARKNESS);
-    	}
     }
 
     /**

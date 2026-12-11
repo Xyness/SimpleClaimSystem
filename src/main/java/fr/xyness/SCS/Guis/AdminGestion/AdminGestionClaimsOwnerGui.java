@@ -4,8 +4,6 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
 import org.bukkit.*;
-import org.bukkit.attribute.Attribute;
-import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -72,7 +70,7 @@ public class AdminGestionClaimsOwnerGui implements InventoryHolder {
      */
     private CompletableFuture<Boolean> loadItems(Player player, int page, String filter, String owner) {
     	
-    	return CompletableFuture.supplyAsync(() -> {
+    	return instance.supplyAsync(() -> {
     	
 	        CPlayer cPlayer = instance.getPlayerMain().getCPlayer(player.getUniqueId());
 	        cPlayer.setOwner(owner);
@@ -292,8 +290,7 @@ public class AdminGestionClaimsOwnerGui implements InventoryHolder {
             if (name != null) meta.setDisplayName(name);
             if (lore != null) meta.setLore(lore);
             meta = instance.getGuis().setItemFlag(meta);
-            AttributeModifier modifier = new AttributeModifier(UUID.randomUUID(), "generic.armor", 0, AttributeModifier.Operation.ADD_NUMBER);
-            meta.addAttributeModifier(Attribute.GENERIC_ARMOR, modifier);
+            instance.getGuis().addArmorModifier(meta);
             item.setItemMeta(meta);
         }
         return item;
