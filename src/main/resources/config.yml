@@ -44,7 +44,7 @@ world-aliases:
 
 
 # Autopurge claims
-# auto-purge-checking is in minutes (every x minutes the plugin will purge the claims)
+# auto-purge-checking is how often the plugin purges the claims: a number of minutes (60) or a duration (30m, 12h, 1d, 1w)
 # auto-purge-time-without-login accepts this format : 5s, 5m, 5h, 5d, 5w (5 is for example)
 auto-purge: true
 auto-purge-checking: 60

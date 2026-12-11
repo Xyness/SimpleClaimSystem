@@ -1093,7 +1093,12 @@ public class ClaimGuiEvents implements Listener {
         }
         
         if(clickedSlot == 23) {
-        	instance.getAutopurge().purgeClaims(player);
+        	if (instance.getAutopurge() == null) {
+        		// No purge without its settings: auto-purge is off in config.yml, or its duration is not valid.
+        		player.sendMessage("§cThe purge is off: turn on auto-purge in config.yml with a valid auto-purge-time-without-login.");
+        	} else {
+        		instance.getAutopurge().purgeClaims(player);
+        	}
         	player.closeInventory();
         	return;
         }

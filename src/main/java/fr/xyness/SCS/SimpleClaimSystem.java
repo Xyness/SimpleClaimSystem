@@ -504,34 +504,7 @@ public class SimpleClaimSystem extends JavaPlugin {
             claimSettingsInstance.addSetting("database", configC);
             
             // Auto-purge settings
-            configC = getConfig().getString("auto-purge");
-            claimSettingsInstance.addSetting("auto-purge", configC);
-            if (configC.equals("true")) {
-                configC = getConfig().getString("auto-purge-checking");
-                claimSettingsInstance.addSetting("auto-purge-checking", configC);
-                try {
-                    int minutes = Integer.parseInt(configC);
-                    if (minutes < 1) {
-                        info(ChatColor.RED + "'auto-purge-checking' must be a correct number (integer and > 0). Using default value.");
-                        minutes = 60;
-                    }
-                    configC = getConfig().getString("auto-purge-time-without-login");
-                    claimSettingsInstance.addSetting("auto-purge-time-without-login", configC);
-                    claimPurgeInstance = new ClaimPurge(this);
-                    claimPurgeInstance.startPurge(minutes, configC);
-                } catch (NumberFormatException e) {
-                    info(ChatColor.RED + "'auto-purge-checking' must be a correct number (integer and > 0). Using default value.");
-                    int minutes = 60;
-                    configC = getConfig().getString("auto-purge-time-without-login");
-                    claimSettingsInstance.addSetting("auto-purge-time-without-login", configC);
-                    claimPurgeInstance = new ClaimPurge(this);
-                    claimPurgeInstance.startPurge(minutes, configC);
-                }
-            } else {
-            	if(claimPurgeInstance != null) {
-            		claimPurgeInstance.stopPurge();
-            	}
-            }
+            configureAutoPurge();
             
             // Aliases settings
             List<String> aliases_claim = getConfig().getStringList("command-aliases.claim");
@@ -1225,34 +1198,7 @@ public class SimpleClaimSystem extends JavaPlugin {
             claimSettingsInstance.addSetting("database", configC);
             
             // Auto-purge settings
-            configC = getConfig().getString("auto-purge");
-            claimSettingsInstance.addSetting("auto-purge", configC);
-            if (configC.equals("true")) {
-                configC = getConfig().getString("auto-purge-checking");
-                claimSettingsInstance.addSetting("auto-purge-checking", configC);
-                try {
-                    int minutes = Integer.parseInt(configC);
-                    if (minutes < 1) {
-                        info(ChatColor.RED + "'auto-purge-checking' must be a correct number (integer and > 0). Using default value.");
-                        minutes = 60;
-                    }
-                    configC = getConfig().getString("auto-purge-time-without-login");
-                    claimSettingsInstance.addSetting("auto-purge-time-without-login", configC);
-                    claimPurgeInstance = new ClaimPurge(this);
-                    claimPurgeInstance.startPurge(minutes, configC);
-                } catch (NumberFormatException e) {
-                    info(ChatColor.RED + "'auto-purge-checking' must be a correct number (integer and > 0). Using default value.");
-                    int minutes = 60;
-                    configC = getConfig().getString("auto-purge-time-without-login");
-                    claimSettingsInstance.addSetting("auto-purge-time-without-login", configC);
-                    claimPurgeInstance = new ClaimPurge(this);
-                    claimPurgeInstance.startPurge(minutes, configC);
-                }
-            } else {
-            	if(claimPurgeInstance != null) {
-            		claimPurgeInstance.stopPurge();
-            	}
-            }
+            configureAutoPurge();
             
             // Aliases settings
             List<String> aliases_claim = getConfig().getStringList("command-aliases.claim");
@@ -1965,6 +1911,38 @@ public class SimpleClaimSystem extends JavaPlugin {
     			key.startsWith("claims-worlds-mode") || key.equals("worlds-disabled") || key.startsWith("world-aliases");
     }
     
+    /**
+     * Reads the auto-purge settings and (re)starts the purge. 'auto-purge-checking' is how often it runs: a number of
+     * minutes (60), as it always was, or a duration like 'auto-purge-time-without-login' (30m, 12h, 1d, 1w). It took
+     * minutes only, and "30d" was refused with a message that did not say why (GitHub issue #100). A reload stops the
+     * running purge first: it used to start a second one beside it.
+     */
+    private void configureAutoPurge() {
+        String enabled = getConfig().getString("auto-purge");
+        claimSettingsInstance.addSetting("auto-purge", enabled);
+        if (claimPurgeInstance != null) {
+            claimPurgeInstance.stopPurge();
+            claimPurgeInstance = null;
+        }
+        if (!"true".equals(enabled)) return;
+        String checking = getConfig().getString("auto-purge-checking");
+        claimSettingsInstance.addSetting("auto-purge-checking", checking);
+        int minutes = ClaimPurge.checkIntervalMinutes(checking);
+        if (minutes < 1) {
+            info(ChatColor.RED + "'auto-purge-checking' must be a number of minutes (60) or a duration (30m, 12h, 1d, 1w). Using 60 minutes.");
+            minutes = 60;
+        }
+        String withoutLogin = getConfig().getString("auto-purge-time-without-login");
+        claimSettingsInstance.addSetting("auto-purge-time-without-login", withoutLogin);
+        if (ClaimPurge.offlineSeconds(withoutLogin) <= 0) {
+            // Read as zero, it would purge the claims of every player who is offline.
+            info(ChatColor.RED + "'auto-purge-time-without-login' must be a duration with its unit (14d, 2w, 6M). The auto-purge stays off until it is fixed.");
+            return;
+        }
+        claimPurgeInstance = new ClaimPurge(this);
+        claimPurgeInstance.startPurge(minutes, withoutLogin);
+    }
+
     /**
      * Checks for updates for the plugin.
      * 
