@@ -1,5 +1,6 @@
 package fr.xyness.SCS.Listeners;
 
+import fr.xyness.SCS.Types.SafeChunk;
 import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.UUID;
@@ -146,10 +147,14 @@ public class CopperGolemEvents implements Listener {
             Block block = (Block) getBlockMethod.invoke(event);
             if (block == null) return;
             if (!instance.getSettings().isRestrictedContainer(block.getType())) return;
-            Chunk chunk = block.getChunk();
+            // The container can be in another region than the golem (it searches 32 blocks around): no getChunk().
+            Chunk chunk = SafeChunk.of(block);
             if (instance.getMain().checkIfClaimExists(chunk)) {
                 Claim claim = instance.getMain().getClaim(chunk);
                 Object entity = getEntityMethod.invoke(event);
+                // A golem standing in a claim of the same owner works for that owner: carrying items between two
+                // of their claims is what it was built for, whoever stood nearest when it appeared.
+                if (entity instanceof Entity golem && standsOnOwnersLand(golem, claim)) return;
                 UUID creator = entity instanceof Entity ? golemCreators.get(((Entity) entity).getUniqueId()) : null;
                 if (!creatorCanInteract(claim, creator)) {
                     setAllowedMethod.invoke(event, false);
@@ -162,6 +167,18 @@ public class CopperGolemEvents implements Listener {
             }
         } catch (Exception e) {
         }
+    }
+
+    /**
+     * Whether the golem stands in a claim of the owner of {@code claim} (that claim or another of theirs).
+     *
+     * @param golem the copper golem.
+     * @param claim the claim the container is in.
+     * @return true if the golem is on that owner's land.
+     */
+    private boolean standsOnOwnersLand(Entity golem, Claim claim) {
+        Claim here = instance.getMain().getClaim(SafeChunk.of(golem.getLocation()));
+        return here != null && here.getUUID() != null && here.getUUID().equals(claim.getUUID());
     }
 
     /**
