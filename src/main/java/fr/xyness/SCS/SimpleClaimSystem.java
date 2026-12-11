@@ -902,6 +902,11 @@ public class SimpleClaimSystem extends JavaPlugin {
             // Add blocked entities
             claimSettingsInstance.setRestrictedEntityType(getConfig().getStringList("blocked-entities"));
             
+            // Containers and entities decided by what they are too, not only by the lists above
+            claimSettingsInstance.setProtectAllContainers(getConfig().getBoolean("protect-all-containers", true));
+            claimSettingsInstance.setProtectEntitiesByCategory(getConfig().getBoolean("protect-entities-by-category", true));
+            claimSettingsInstance.setIgnoredEntityTypes(getConfig().getStringList("ignored-entities"));
+            
             // Add special blocks
             claimSettingsInstance.setSpecialBlocks(getConfig().getStringList("special-blocks"));
             
@@ -972,9 +977,10 @@ public class SimpleClaimSystem extends JavaPlugin {
             if(isFolia) {
                 Bukkit.getOnlinePlayers().forEach(p -> {
                 	cPlayerMainInstance.addPlayerPermSetting(p);
-                	Bukkit.getRegionScheduler().run(this, p.getLocation(), task -> {
+                	// On the player's own thread: their chunk is theirs to read there, wherever they went meanwhile.
+                	p.getScheduler().run(this, task -> {
                 		claimBossBarInstance.activeBossBar(p, p.getLocation().getChunk());
-                	});
+                	}, null);
                 });
             } else {
                 Bukkit.getOnlinePlayers().forEach(p -> {
@@ -1560,6 +1566,11 @@ public class SimpleClaimSystem extends JavaPlugin {
             // Add blocked entities
             claimSettingsInstance.setRestrictedEntityType(getConfig().getStringList("blocked-entities"));
             
+            // Containers and entities decided by what they are too, not only by the lists above
+            claimSettingsInstance.setProtectAllContainers(getConfig().getBoolean("protect-all-containers", true));
+            claimSettingsInstance.setProtectEntitiesByCategory(getConfig().getBoolean("protect-entities-by-category", true));
+            claimSettingsInstance.setIgnoredEntityTypes(getConfig().getStringList("ignored-entities"));
+            
             // Add special blocks
             claimSettingsInstance.setSpecialBlocks(getConfig().getStringList("special-blocks"));
             
@@ -1580,9 +1591,10 @@ public class SimpleClaimSystem extends JavaPlugin {
             if(isFolia) {
                 Bukkit.getOnlinePlayers().forEach(p -> {
                 	cPlayerMainInstance.addPlayerPermSetting(p);
-                	Bukkit.getRegionScheduler().run(this, p.getLocation(), task -> {
+                	// On the player's own thread: their chunk is theirs to read there, wherever they went meanwhile.
+                	p.getScheduler().run(this, task -> {
                 		claimBossBarInstance.activeBossBar(p, p.getLocation().getChunk());
-                	});
+                	}, null);
                 });
             } else {
                 Bukkit.getOnlinePlayers().forEach(p -> {
@@ -1698,6 +1710,26 @@ public class SimpleClaimSystem extends JavaPlugin {
     public void executeEntitySync(Player player, Runnable gTask) {
         if (isFolia) {
         	player.getScheduler().execute(this, gTask, null, 0);
+        } else {
+            Bukkit.getScheduler().runTask(this, gTask);
+        }
+    }
+
+    /**
+     * Executes a task on the player's own thread (their region on Folia, the main thread elsewhere). When Folia
+     * drops it because the player left first, {@code retired} runs instead, so that whatever was reserved for the
+     * task (chunks being claimed, a claim being bought) is released.
+     *
+     * @param player The target player for who execute the task
+     * @param gTask The task to execute
+     * @param retired What to do when the task will never run (may be null)
+     */
+    public void executeEntitySync(Player player, Runnable gTask, Runnable retired) {
+        if (isFolia) {
+        	// false: the player is already gone, and Folia runs neither of the two.
+        	if (!player.getScheduler().execute(this, gTask, retired, 1) && retired != null) {
+        		retired.run();
+        	}
         } else {
             Bukkit.getScheduler().runTask(this, gTask);
         }

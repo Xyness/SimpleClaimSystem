@@ -96,7 +96,8 @@ public class Claim {
      * @return the permission value
      */
     public boolean getPermissionForPlayer(String permission, Player player) {
-    	if (this.owner.equals(player.getName()) && !permission.equalsIgnoreCase("weather")) return true;
+    	// The owner by account, not by name: a name released by its old owner can be taken by someone else.
+    	if (player.getUniqueId().equals(this.uuid_owner) && !permission.equalsIgnoreCase("weather")) return true;
     	return this.permissions.getOrDefault(isMember(player.getUniqueId()) ? "members" : "visitors", new LinkedHashMap<>()).getOrDefault(permission, false);
     }
 

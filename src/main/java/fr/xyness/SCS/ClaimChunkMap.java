@@ -61,6 +61,21 @@ class ClaimChunkMap extends ConcurrentHashMap<Chunk, Claim> {
     }
 
     /**
+     * Removes a chunk only while it still belongs to that claim: a stale caller (an old chunks menu, a second
+     * removal of the same chunk) never frees a chunk another claim holds now.
+     *
+     * @param chunk the chunk, as the claim holds it (a real chunk, never a {@code SafeChunk})
+     * @param claim the claim it must belong to
+     * @return true if the chunk was that claim's and is free now
+     */
+    boolean removeIfClaim(Chunk chunk, Claim claim) {
+        if (chunk == null || chunk.getWorld() == null) return false;
+        if (!byCoords.remove(coordKey(chunk.getWorld().getName(), chunk.getX(), chunk.getZ()), claim)) return false;
+        super.remove(chunk, claim);
+        return true;
+    }
+
+    /**
      * Gets the claim at the given chunk coordinates.
      *
      * @param world the world name

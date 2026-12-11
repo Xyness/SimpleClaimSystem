@@ -20,10 +20,12 @@ import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.util.Vector;
 
+import fr.xyness.SCS.ClaimMain;
 import fr.xyness.SCS.SimpleClaimSystem;
 import fr.xyness.SCS.Types.CPlayer;
 import fr.xyness.SCS.Types.Claim;
 import fr.xyness.SCS.Types.CustomSet;
+import fr.xyness.SCS.Types.SafeChunk;
 import fr.xyness.SCS.Types.WorldMode;
 
 /**
@@ -218,8 +220,14 @@ public class ClaimEventsEnterLeave implements Listener {
     @EventHandler
     public void onPlayerMove(PlayerMoveEvent event) {
     	
-    	Chunk to = event.getTo().getChunk();
-    	Claim claim = instance.getMain().getClaim(to);
+    	// Turning the head or moving within a block changes nothing a claim decides: most move packets end here.
+    	Location toLoc = event.getTo();
+    	Location fromLoc = event.getFrom();
+    	if (toLoc == null || (toLoc.getBlockX() == fromLoc.getBlockX() && toLoc.getBlockY() == fromLoc.getBlockY()
+    			&& toLoc.getBlockZ() == fromLoc.getBlockZ() && toLoc.getWorld() == fromLoc.getWorld())) return;
+    	
+    	// By coordinates: no chunk is fetched to look a claim up.
+    	Claim claim = instance.getMain().getClaim(SafeChunk.of(toLoc));
     	Player player = event.getPlayer();
         if(claim != null) {
 	        if (instance.getMain().checkBan(claim, player) && !instance.getPlayerMain().checkPermPlayer(player, "scs.bypass.ban")) {
@@ -243,7 +251,9 @@ public class ClaimEventsEnterLeave implements Listener {
 
         if (!hasChangedChunk(event)) return;
 
-        Chunk from = event.getFrom().getChunk();
+        // The real chunk (without fetching it): the arrival effects, auto-claim among them, keep it.
+        Chunk to = ClaimMain.chunkAt(toLoc);
+        Chunk from = ClaimMain.chunkAt(fromLoc);
         
         UUID playerId = player.getUniqueId();
         String playerName = player.getName();
@@ -255,8 +265,6 @@ public class ClaimEventsEnterLeave implements Listener {
         if(claim != null) {
 	        if (instance.getMain().checkBan(claim, player) && !instance.getPlayerMain().checkPermPlayer(player, "scs.bypass.ban")) {
 
-	        	Location toLoc = event.getTo();
-	        	Location fromLoc = event.getFrom();
 	        	Location playerLocation = player.getLocation();
 	        	double deltaX = toLoc.getX() - fromLoc.getX();
 	        	double deltaZ = toLoc.getZ() - fromLoc.getZ();
@@ -282,8 +290,6 @@ public class ClaimEventsEnterLeave implements Listener {
 	        }
 	        if (!claim.getPermissionForPlayer("Enter",player) && !instance.getPlayerMain().checkPermPlayer(player, "scs.bypass.enter")) {
 
-	        	Location toLoc = event.getTo();
-	        	Location fromLoc = event.getFrom();
 	        	Location playerLocation = player.getLocation();
 	        	double deltaX = toLoc.getX() - fromLoc.getX();
 	        	double deltaZ = toLoc.getZ() - fromLoc.getZ();
@@ -445,98 +451,8 @@ public class ClaimEventsEnterLeave implements Listener {
      * @param world The world name.
      */
     private void handleAutoAddChunk(Player player, CPlayer cPlayer, Chunk chunk, String world) {
-        if (instance.getSettings().getWorldMode(world) == WorldMode.DISABLED) {
-            player.sendMessage(instance.getLanguage().getMessage("autoaddchunk-world-disabled").replace("%world%", world));
-            cPlayer.setClaimAuto("");
-        } else {
-            if (instance.getSettings().getBooleanSetting("worldguard") && !instance.getWorldGuard().checkFlagClaimInChunk(chunk)) {
-                player.sendMessage(instance.getLanguage().getMessage("worldguard-cannot-claim-in-region"));
-                return;
-            }
-        	String playerName = player.getName();
-        	Claim claim = cPlayer.getTargetClaimChunk();
-        	if(claim == null) return;
-            if(instance.getMain().checkIfClaimExists(chunk)) {
-            	Claim claim_target = instance.getMain().getClaim(chunk);
-            	if(claim_target.getOwner().equalsIgnoreCase(playerName)) {
-            		if(claim_target.equals(claim)) {
-            			player.sendMessage(instance.getLanguage().getMessage("add-chunk-already-in-claim")
-            					.replace("%claim-name%", claim.getName()));
-            			return;
-            		} else {
-            			player.sendMessage(instance.getLanguage().getMessage("add-chunk-already-owner")
-            					.replace("%claim-name%", claim.getName())
-            					.replace("%claim-name-1%", claim_target.getName()));
-            			return;
-            		}
-            	} else {
-            		player.sendMessage(instance.getLanguage().getMessage("add-chunk-not-owner"));
-            		return;
-            	}
-            }
-            Set<Chunk> chunks = new HashSet<>(claim.getChunks());
-            if(!cPlayer.canClaimTotalWithNumber(instance.getMain().getAllChunksFromAllClaims(playerName).size()+1)) {
-            	player.sendMessage(instance.getLanguage().getMessage("cant-claim-with-so-many-chunks"));
-            	return;
-            }
-            if(!cPlayer.canClaimWithNumber(chunks.size()+1)) {
-            	player.sendMessage(instance.getLanguage().getMessage("cant-claim-with-so-many-chunks"));
-            	return;
-            }
-            chunks.add(chunk);
-            if(!instance.getMain().areChunksInSameWorld(chunks)) {
-            	player.sendMessage(instance.getLanguage().getMessage("chunks-must-be-from-same-world"));
-            	return;
-            }
-            chunks.remove(chunk);
-            if(!instance.getMain().isAnyChunkAdjacent(chunks, chunk)) {
-            	player.sendMessage(instance.getLanguage().getMessage("one-chunk-must-be-adjacent"));
-            	return;
-            }
-            // Check if there is chunk near
-            instance.getMain().isAreaClaimFree(chunk, cPlayer.getClaimDistance(), playerName)
-            	.thenAccept(successs -> {
-            		if (successs) {
-            			double[] price = {0};
-                        if (instance.getSettings().getBooleanSetting("economy") && instance.getSettings().getBooleanSetting("chunk-cost")) {
-                            price[0] = instance.getSettings().getBooleanSetting("chunk-cost-multiplier") ? cPlayer.getChunkMultipliedCost(chunks.size()) : cPlayer.getChunkCost();
-                            double balance = instance.getVault().getPlayerBalance(playerName);
-
-                            if (balance < price[0]) {
-                            	instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("buy-but-not-enough-money-claim").replace("%missing-price%", instance.getMain().getPrice(String.valueOf((double) Math.round((price[0] - balance)*100.0)/100.0))).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol"))));
-                                return;
-                            }
-                            instance.getVault().removePlayerBalance(playerName, price[0]);
-                            if (price[0] > 0) instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("you-paid-chunk").replace("%price%", instance.getMain().getPrice(String.valueOf((double) Math.round(price[0] * 100.0)/100.0))).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol"))));
-                        }
-                        instance.getMain().addClaimChunk(claim, chunk)
-                        	.thenAccept(success -> {
-                        		if (success) {
-                        			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("add-chunk-successful")
-                        					.replace("%chunk%", "["+chunk.getWorld().getName()+";"+String.valueOf(chunk.getX())+";"+String.valueOf(chunk.getZ())+"]")
-                        					.replace("%claim-name%", claim.getName())));
-                        			if (instance.getSettings().getBooleanSetting("claim-particles")) instance.getMain().displayChunks(player, new CustomSet<>(claim.getChunks()), true, false);
-                        			return;
-                        		} else {
-                        			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("error")));
-                        		}
-                        	})
-                            .exceptionally(ex -> {
-                                instance.getLogger().severe("Async claim event operation failed: " + ex.getMessage());
-                                ex.printStackTrace();
-                                return null;
-                            });
-            		} else {
-            			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("cannot-claim-because-claim-near")));
-                    	return;
-            		}
-            	})
-                .exceptionally(ex -> {
-                    instance.getLogger().severe("Async claim event operation failed: " + ex.getMessage());
-                    ex.printStackTrace();
-                    return null;
-                });
-        }
+        // One copy for every server type (ClaimMain): payment, WorldGuard flag and checks as for /claim addchunk.
+        instance.getMain().autoAddChunk(player, cPlayer, chunk, world);
     }
     
     /**
@@ -608,68 +524,10 @@ public class ClaimEventsEnterLeave implements Listener {
      * @param world The world name.
      */
     private void handleAutoClaim(Player player, CPlayer cPlayer, Chunk chunk, String world) {
-        if (instance.getSettings().getWorldMode(world) == WorldMode.DISABLED) {
-            player.sendMessage(instance.getLanguage().getMessage("autoclaim-world-disabled").replace("%world%", world));
-            cPlayer.setClaimAuto("");
-        } else {
-        	String playerName = player.getName();
-        	
-            if (instance.getSettings().getBooleanSetting("worldguard") && !instance.getWorldGuard().checkFlagClaimInChunk(chunk)) {
-                player.sendMessage(instance.getLanguage().getMessage("worldguard-cannot-claim-in-region"));
-                return;
-            }
-        	
-        	// Check if the chunk is already claimed
-            if (instance.getMain().checkIfClaimExists(chunk)) {
-            	instance.getMain().handleClaimConflict(player, chunk);
-            	return;
-            }
-            
-            // Check if there is chunk near
-            if(!instance.getMain().isAreaClaimFreeSync(chunk, cPlayer.getClaimDistance(), playerName)) {
-            	player.sendMessage(instance.getLanguage().getMessage("cannot-claim-because-claim-near"));
-            	return;
-            }
-            
-            // Check if the player can claim
-            if (!cPlayer.canClaim()) {
-            	player.sendMessage(instance.getLanguage().getMessage("cant-claim-anymore"));
-                return;
-            }
-            
-            // Check if the player can pay
-            if (instance.getSettings().getBooleanSetting("economy") && instance.getSettings().getBooleanSetting("claim-cost")) {
-                double price = instance.getSettings().getBooleanSetting("claim-cost-multiplier") ? cPlayer.getMultipliedCost() : cPlayer.getCost();
-                double balance = instance.getVault().getPlayerBalance(playerName);
-
-                if (balance < price) {
-                	player.sendMessage(instance.getLanguage().getMessage("buy-but-not-enough-money-claim").replace("%missing-price%", instance.getMain().getPrice(String.valueOf((double) Math.round((price - balance)*100.0)/100.0))).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol")));
-                    return;
-                }
-
-                instance.getVault().removePlayerBalance(playerName, price);
-                if (price > 0) player.sendMessage(instance.getLanguage().getMessage("you-paid-claim").replace("%price%", instance.getMain().getPrice(String.valueOf((double) Math.round(price * 100.0)/100.0))).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol")));
-            }
-            
-            // Create claim
-            instance.getMain().createClaim(player, chunk)
-            	.thenAccept(success -> {
-            		if (success) {
-            			int remainingClaims = cPlayer.getMaxClaims() - cPlayer.getClaimsCount();
-            			player.sendMessage(instance.getLanguage().getMessage("create-claim-success").replace("%remaining-claims%", instance.getMain().getNumberSeparate(String.valueOf(remainingClaims))));
-            			if (instance.getSettings().getBooleanSetting("claim-particles")) instance.getMain().displayChunks(player, new CustomSet<>(Set.of(chunk)), true, false);
-            		} else {
-            			player.sendMessage(instance.getLanguage().getMessage("error"));
-            		}
-            	})
-                .exceptionally(ex -> {
-                    instance.getLogger().severe("Async claim event operation failed: " + ex.getMessage());
-                    ex.printStackTrace();
-                    return null;
-                });
-        }
+        // One copy for every server type (ClaimMain): payment, WorldGuard flag and checks as for /claim.
+        instance.getMain().autoClaim(player, cPlayer, chunk, world);
     }
-
+    
     /**
      * Handles auto map functionality.
      *

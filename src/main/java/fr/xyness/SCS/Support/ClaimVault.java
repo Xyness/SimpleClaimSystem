@@ -1,24 +1,29 @@
 package fr.xyness.SCS.Support;
 
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.plugin.RegisteredServiceProvider;
 
 import net.milkbowl.vault.economy.Economy;
+import net.milkbowl.vault.economy.EconomyResponse;
 
 /**
  * This class handles the integration with the Vault economy system.
+ *
+ * <p>Accounts are reached by player (UUID), never by name: a name can belong to someone else by now. Money that
+ * leaves an account is only counted as gone when the economy says the whole amount was taken.</p>
  */
 public class ClaimVault {
-	
-	
-	
-	
+
+
+
+
 	/** The economy instance provided by Vault. */
 	private Economy econ;
-	
-	
-	
-	
+
+
+
+
 	/**
 	 * Sets up the economy by hooking into Vault.
 	 *
@@ -32,34 +37,40 @@ public class ClaimVault {
         econ = rsp.getProvider();
         return econ != null;
     }
-	
+
 	/**
 	 * Gets the balance of a player.
 	 *
-	 * @param playerName the name of the player.
+	 * @param player the player (online or not).
 	 * @return the balance of the player.
 	 */
-	public double getPlayerBalance(String playerName) {
-		return econ.getBalance(playerName);
+	public double getPlayerBalance(OfflinePlayer player) {
+		return econ.getBalance(player);
 	}
-	
+
 	/**
-	 * Adds money to a player's balance.
+	 * Takes money from a player's account.
 	 *
-	 * @param playerName the name of the player.
-	 * @param money the amount of money to add.
+	 * @param player the player (online or not).
+	 * @param money the amount of money to take.
+	 * @return true only if the economy took the whole amount: nothing may be handed over otherwise.
 	 */
-	public void addPlayerBalance(String playerName, double money) {
-		econ.depositPlayer(playerName, money);
+	public boolean withdraw(OfflinePlayer player, double money) {
+		if (money <= 0) return true;
+		EconomyResponse response = econ.withdrawPlayer(player, money);
+		return response != null && response.transactionSuccess();
 	}
-	
+
 	/**
-	 * Removes money from a player's balance.
+	 * Gives money to a player's account.
 	 *
-	 * @param playerName the name of the player.
-	 * @param money the amount of money to remove.
+	 * @param player the player (online or not).
+	 * @param money the amount of money to give.
+	 * @return true if the economy accepted the deposit.
 	 */
-	public void removePlayerBalance(String playerName, double money) {
-		econ.withdrawPlayer(playerName, money);
+	public boolean deposit(OfflinePlayer player, double money) {
+		if (money <= 0) return true;
+		EconomyResponse response = econ.depositPlayer(player, money);
+		return response != null && response.transactionSuccess();
 	}
 }

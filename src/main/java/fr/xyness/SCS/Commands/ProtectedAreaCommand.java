@@ -211,58 +211,32 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
         		player.sendMessage(instance.getLanguage().getMessage("x-z-must-be-integer"));
         		return;
         	}
-        	if(instance.isFolia()) {
-        		world.getChunkAtAsync(X_, Z_).thenAccept(chunk -> {
-        			Set<Chunk> chunks = new HashSet<>(claim.getChunks());
-        			if(!chunks.contains(chunk)) {
-        				player.sendMessage(instance.getLanguage().getMessage("chunk-not-in-claim"));
-        				return;
-        			}
-        			chunks.remove(chunk);
-                    if(!instance.getMain().areChunksConnected(chunks)) {
-                    	player.sendMessage(instance.getLanguage().getMessage("chunks-are-not-connected-delchunk"));
-                    	return;
-                    }
-        			instance.getMain().removeClaimChunk(claim, chunk)
-	                	.thenAccept(success -> {
-	                		if (success) {
-	                			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("delete-chunk-success").replace("%chunk%", "["+args[2]+"]").replace("%claim-name%", claim.getName())));
-	                		} else {
-	                			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("error-delete-chunk")));
-	                		}
-	                	})
-	                    .exceptionally(ex -> {
-	                        instance.getLogger().severe("Async protected area operation failed: " + ex.getMessage());
-	                        ex.printStackTrace();
-	                        return null;
-	                    });
-        		});
-        	} else {
-        		Chunk chunk = world.getChunkAt(X_, Z_);
-    			Set<Chunk> chunks = new HashSet<>(claim.getChunks());
-    			if(!chunks.contains(chunk)) {
-    				player.sendMessage(instance.getLanguage().getMessage("chunk-not-in-claim"));
-    				return;
-    			}
-    			chunks.remove(chunk);
-                if(!instance.getMain().areChunksConnected(chunks)) {
-                	player.sendMessage(instance.getLanguage().getMessage("chunks-are-not-connected-delchunk"));
-                	return;
-                }
-    			instance.getMain().removeClaimChunk(claim, chunk)
-                	.thenAccept(success -> {
-                		if (success) {
-                			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("delete-chunk-success").replace("%chunk%", "["+args[2]+"]").replace("%claim-name%", claim.getName())));
-                		} else {
-                			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("error-delete-chunk")));
-                		}
-                	})
-                    .exceptionally(ex -> {
-                        instance.getLogger().severe("Async protected area operation failed: " + ex.getMessage());
-                        ex.printStackTrace();
-                        return null;
-                    });
+        	// The claim's own chunk with these coordinates: typed coordinates far away used to load (or generate) a
+        	// chunk just to compare it with the claim's.
+        	Chunk chunk = instance.getMain().findClaimChunk(claim, world.getName(), X_, Z_);
+        	if(chunk == null) {
+        		player.sendMessage(instance.getLanguage().getMessage("chunk-not-in-claim"));
+        		return;
         	}
+			Set<Chunk> chunks = new HashSet<>(claim.getChunks());
+			chunks.remove(chunk);
+            if(!instance.getMain().areChunksConnected(chunks)) {
+            	player.sendMessage(instance.getLanguage().getMessage("chunks-are-not-connected-delchunk"));
+            	return;
+            }
+			instance.getMain().removeClaimChunk(claim, chunk)
+            	.thenAccept(success -> {
+            		if (success) {
+            			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("delete-chunk-success").replace("%chunk%", "["+args[2]+"]").replace("%claim-name%", claim.getName())));
+            		} else {
+            			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("error-delete-chunk")));
+            		}
+            	})
+                .exceptionally(ex -> {
+                    instance.getLogger().severe("Async protected area operation failed: " + ex.getMessage());
+                    ex.printStackTrace();
+                    return null;
+                });
             return;
     	}
     	if (args[0].equalsIgnoreCase("merge")) {

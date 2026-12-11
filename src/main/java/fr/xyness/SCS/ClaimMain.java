@@ -16,6 +16,9 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -41,6 +44,8 @@ import fr.xyness.SCS.API.Listeners.UnclaimallEvent;
 import fr.xyness.SCS.Types.CPlayer;
 import fr.xyness.SCS.Types.Claim;
 import fr.xyness.SCS.Types.CustomSet;
+import fr.xyness.SCS.Types.SafeChunk;
+import fr.xyness.SCS.Types.WorldMode;
 
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 
@@ -71,6 +76,31 @@ public class ClaimMain {
     
     /** Set of chunks particles */
     private CustomSet<Chunk> chunksParticles = new CustomSet<>();
+
+    /**
+     * Held while claims are created, get a chunk or change hands: the check that a chunk is still free, the new
+     * claim's number and the write go together, so two players never get the same chunk or the same claim name.
+     */
+    private final Object claimWriteLock = new Object();
+
+    /** Chunks being paid for right now ("world;x;z"): a second player cannot pay for one of them meanwhile. */
+    private final Set<String> reservedChunks = new HashSet<>();
+
+    /** Claims being bought right now: one purchase at a time per claim. */
+    private final Set<Claim> salesInProgress = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Claims of worlds that were not loaded when the claims were read, by world name. They are registered when
+     * their world loads (a world manager enabled after this plugin), never by creating the world here: a deleted
+     * world would be generated again.
+     */
+    private final Map<String, List<PendingClaim>> pendingWorldClaims = new ConcurrentHashMap<>();
+
+    /** A claim waiting for its world: what its owner's numbering and names must still count, and how to register it. */
+    private record PendingClaim(UUID owner, int id, String name, Consumer<World> register) {}
+
+    /** Whether World#getChunkAt(x, z, false) answers here (it does on Paper, Folia and recent Spigot). */
+    private static volatile boolean lazyChunks = true;
 
     /** Set of command arguments for /claim. */
     private CustomSet<String> commandArgsClaim = new CustomSet<>(Set.of("add", "autoclaim", "automap", "list",
@@ -107,6 +137,11 @@ public class ClaimMain {
         playerClaims.clear();
         playerLocations.clear();
         listClaims.clear();
+        pendingWorldClaims.clear();
+        salesInProgress.clear();
+        synchronized (reservedChunks) {
+        	reservedChunks.clear();
+        }
         activeTasks.values().forEach(t -> t.cancel());
         activeTasks.clear();
         if(instance.isFolia()) {
@@ -128,6 +163,223 @@ public class ClaimMain {
     		ScheduledTask foliaTask = activeFoliaTasks.remove(player);
     		if (foliaTask != null) foliaTask.cancel();
     	}
+    }
+
+    /**
+     * The chunk at these coordinates, without loading or generating it. The server hands out a chunk that only knows
+     * its world and coordinates, equal to (and hashed like) the one a loaded chunk gives, so it can be kept in a
+     * claim. Where that method does not exist (old Spigot), the chunk is fetched as before.
+     *
+     * @param world the world
+     * @param x the chunk X coordinate
+     * @param z the chunk Z coordinate
+     * @return the chunk
+     */
+    public static Chunk chunkAt(World world, int x, int z) {
+    	if (lazyChunks) {
+    		try {
+    			Chunk chunk = world.getChunkAt(x, z, false);
+    			if (chunk != null) return chunk;
+    		} catch (LinkageError | UnsupportedOperationException e) {
+    			lazyChunks = false;
+    		}
+    	}
+    	return world.getChunkAt(x, z);
+    }
+
+    /**
+     * The chunk a location is in, without loading it: see {@link #chunkAt(World, int, int)}.
+     *
+     * @param location the location
+     * @return the chunk
+     */
+    public static Chunk chunkAt(Location location) {
+    	return chunkAt(location.getWorld(), location.getBlockX() >> 4, location.getBlockZ() >> 4);
+    }
+
+    /**
+     * Key of a chunk by world and coordinates.
+     *
+     * @param chunk the chunk
+     * @return "world;x;z"
+     */
+    private static String coordKey(Chunk chunk) {
+    	return chunk.getWorld().getName() + ";" + chunk.getX() + ";" + chunk.getZ();
+    }
+
+    /**
+     * Reserves chunks for a claim being paid for: none of them may be claimed or reserved already. Released with
+     * {@link #releaseChunks(Collection)} once the claim is written or given up, so two players never pay for the
+     * same chunk.
+     *
+     * @param chunks the chunks
+     * @return true if they are reserved for the caller
+     */
+    public boolean reserveChunks(Collection<Chunk> chunks) {
+    	synchronized (reservedChunks) {
+    		for (Chunk c : chunks) {
+    			if (listClaims.containsKey(c) || reservedChunks.contains(coordKey(c))) return false;
+    		}
+    		for (Chunk c : chunks) {
+    			reservedChunks.add(coordKey(c));
+    		}
+    		return true;
+    	}
+    }
+
+    /**
+     * Releases chunks reserved by {@link #reserveChunks(Collection)}.
+     *
+     * @param chunks the chunks
+     */
+    public void releaseChunks(Collection<Chunk> chunks) {
+    	synchronized (reservedChunks) {
+    		for (Chunk c : chunks) {
+    			reservedChunks.remove(coordKey(c));
+    		}
+    	}
+    }
+
+    /**
+     * Formats an amount of money like the plugin's messages do.
+     *
+     * @param price the amount
+     * @return the formatted amount
+     */
+    public String formatMoney(double price) {
+    	return getPrice(String.valueOf((double) Math.round(price * 100.0) / 100.0));
+    }
+
+    /**
+     * Takes {@code price} from the player on their own thread, the economy's answer checked, then runs {@code paid}
+     * there. When the economy refuses (the balance was spent since it was checked) or the player left before, nothing
+     * is taken, {@code unpaid} runs to release what was reserved, and the player is told what is missing. Nothing to
+     * pay: {@code paid} runs at once, on the calling thread.
+     *
+     * @param player the player who pays
+     * @param price the price
+     * @param paid what to do once paid
+     * @param unpaid what to do when not paid
+     */
+    public void chargeThen(Player player, double price, Runnable paid, Runnable unpaid) {
+    	if (price <= 0) {
+    		paid.run();
+    		return;
+    	}
+    	instance.executeEntitySync(player, () -> {
+    		boolean taken;
+    		try {
+    			taken = instance.getVault().withdraw(player, price);
+    		} catch (Throwable t) {
+    			instance.getLogger().severe("The economy failed to take " + price + " from " + player.getName() + ": " + t.getMessage());
+    			taken = false;
+    		}
+    		if (!taken) {
+    			unpaid.run();
+    			double missing = price - instance.getVault().getPlayerBalance(player);
+    			if (missing > 0) {
+    				player.sendMessage(instance.getLanguage().getMessage("buy-but-not-enough-money-claim").replace("%missing-price%", formatMoney(missing)).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol")));
+    			} else {
+    				player.sendMessage(instance.getLanguage().getMessage("error"));
+    			}
+    			return;
+    		}
+    		paid.run();
+    	}, unpaid);
+    }
+
+    /**
+     * Gives back money taken for something that could not be done. The deposit goes to the account (UUID), on the
+     * server thread; a refused deposit is written in the console with the amount, for an administrator to settle.
+     *
+     * @param playerId the player's UUID
+     * @param playerName the player's name (for the console)
+     * @param amount the amount
+     * @param what what failed (for the console)
+     */
+    public void refund(UUID playerId, String playerName, double amount, String what) {
+    	if (amount <= 0) return;
+    	instance.executeSync(() -> {
+    		boolean given;
+    		try {
+    			given = instance.getVault().deposit(Bukkit.getOfflinePlayer(playerId), amount);
+    		} catch (Throwable t) {
+    			given = false;
+    		}
+    		if (!given) {
+    			instance.getLogger().severe(what + " failed and its " + amount + " could not be given back to " + playerName + " (" + playerId + "): the economy refused the deposit.");
+    		}
+    	});
+    }
+
+    /**
+     * Runs {@code task} for every online player standing in one of {@code chunks}, on that player's own thread (their
+     * region on Folia, the main thread elsewhere): the chunk they stand in is theirs to read there, and their fly and
+     * weather are theirs to change. A region task at a location read earlier could find the player gone elsewhere.
+     *
+     * @param chunks the chunks
+     * @param task what to do with each player and the chunk they stand in
+     */
+    public void forPlayersIn(Set<Chunk> chunks, BiConsumer<Player, Chunk> task) {
+    	if (instance.isFolia()) {
+    		Bukkit.getOnlinePlayers().forEach(p -> p.getScheduler().run(instance, t -> {
+    			Chunk c = p.getLocation().getChunk();
+    			if (chunks.contains(c)) task.accept(p, c);
+    		}, null));
+    		return;
+    	}
+    	Runnable all = () -> Bukkit.getOnlinePlayers().forEach(p -> {
+    		Chunk c = p.getLocation().getChunk();
+    		if (chunks.contains(c)) task.accept(p, c);
+    	});
+    	if (Bukkit.isPrimaryThread()) {
+    		all.run();
+    	} else {
+    		instance.executeSync(all);
+    	}
+    }
+
+    /**
+     * Keeps the chunks of a claim loaded when the server asks for it, on the thread that owns them.
+     *
+     * @param chunks the chunks
+     */
+    private void keepChunksLoaded(Collection<Chunk> chunks) {
+    	if (!instance.getSettings().getBooleanSetting("keep-chunks-loaded")) return;
+    	if (instance.isFolia()) {
+    		chunks.forEach(c -> Bukkit.getRegionScheduler().execute(instance, c.getWorld(), c.getX(), c.getZ(), () -> c.setForceLoaded(true)));
+    	} else if (Bukkit.isPrimaryThread()) {
+    		chunks.forEach(c -> c.setForceLoaded(true));
+    	} else {
+    		instance.executeSync(() -> chunks.forEach(c -> c.setForceLoaded(true)));
+    	}
+    }
+
+    /**
+     * Registers the claims of a world that was not loaded when the claims were read.
+     *
+     * @param world the world that just loaded
+     */
+    public void loadPendingClaims(World world) {
+    	List<PendingClaim> pending = pendingWorldClaims.remove(world.getName());
+    	if (pending == null || pending.isEmpty()) return;
+    	pending.forEach(p -> p.register().accept(world));
+    	instance.getLogger().info("Loaded " + getNumberSeparate(String.valueOf(pending.size())) + " claims of the world '" + world.getName() + "', loaded after them.");
+    }
+
+    /**
+     * The claims of an owner that wait for their world: their numbers and names stay taken meanwhile.
+     *
+     * @param owner the owner's UUID
+     * @return the waiting claims of that owner
+     */
+    private List<PendingClaim> pendingClaimsOf(UUID owner) {
+    	if (pendingWorldClaims.isEmpty()) return List.of();
+    	List<PendingClaim> result = new ArrayList<>();
+    	pendingWorldClaims.values().forEach(list -> list.forEach(p -> {
+    		if (p.owner().equals(owner)) result.add(p);
+    	}));
+    	return result;
     }
 
     /**
@@ -184,9 +436,11 @@ public class ClaimMain {
                     if (counter[0] <= 0) {
                         b.setColor(BarColor.valueOf(instance.getSettings().getSetting("bossbar-color")));
                         b.setProgress(1);
-                        Bukkit.getRegionScheduler().run(instance, player.getLocation(), task -> {
+                        // On the player's own thread: a region task at a location read earlier could find them
+                        // gone to another region, where their chunk is not this thread's to read.
+                        player.getScheduler().run(instance, task -> {
                         	instance.getBossBars().activeBossBar(player, player.getLocation().getChunk());
-                        });
+                        }, null);
                     } else {
                         counter[0]--;
                         b.setProgress(counter[0] / 20.0);
@@ -204,9 +458,9 @@ public class ClaimMain {
                         subtask.cancel();
                         b.setColor(BarColor.valueOf(instance.getSettings().getSetting("bossbar-color")));
                         b.setProgress(1);
-                        Bukkit.getRegionScheduler().run(instance, player.getLocation(), subsubtask -> {
+                        player.getScheduler().run(instance, subsubtask -> {
                         	instance.getBossBars().activeBossBar(player, player.getLocation().getChunk());
-                        });
+                        }, null);
                     }
                 }, 0, 100, TimeUnit.MILLISECONDS);
                 activeFoliaTasks.put(player, task);
@@ -558,6 +812,17 @@ public class ClaimMain {
                 .map(claims -> claims.iterator().next().getOwner())
                 .filter(owner -> !"*".equals(owner))
                 .collect(Collectors.toCollection(CustomSet::new));
+    }
+
+    /**
+     * Gets the UUIDs of every claim owner (protected areas excluded).
+     *
+     * @return the owners' UUIDs
+     */
+    public Set<UUID> getClaimsOwnersUUID() {
+        Set<UUID> owners = new HashSet<>(playerClaims.keySet());
+        owners.remove(SERVER_UUID);
+        return owners;
     }
 
     /**
@@ -1010,7 +1275,9 @@ public class ClaimMain {
      */
     public boolean checkName(UUID ownerId, String name) {
         return playerClaims.getOrDefault(ownerId, new CustomSet<>()).stream()
-                .noneMatch(claim -> claim.getName().toLowerCase().equals(name.toLowerCase()));
+                .noneMatch(claim -> claim.getName().toLowerCase().equals(name.toLowerCase()))
+                // A claim waiting for its world keeps its name: rows are found by owner and name.
+                && pendingClaimsOf(ownerId).stream().noneMatch(p -> p.name().equalsIgnoreCase(name));
     }
 
     /**
@@ -1046,24 +1313,25 @@ public class ClaimMain {
      * @return the next available ID
      */
     public int findFreeId(UUID targetUUID) {
-        return playerClaims.getOrDefault(targetUUID, new CustomSet<>())
+        int max = playerClaims.getOrDefault(targetUUID, new CustomSet<>())
                 .stream()
                 .mapToInt(Claim::getId)
                 .max()
-                .orElse(-1) + 1;
+                .orElse(-1);
+        // A claim waiting for its world keeps its number (and its name "claim-<number>").
+        for (PendingClaim p : pendingClaimsOf(targetUUID)) {
+        	max = Math.max(max, p.id());
+        }
+        return max + 1;
     }
-    
+
     /**
      * Finds a free ID for a new protected area.
      *
      * @return the next available ID
      */
     public int findFreeIdProtectedArea() {
-        return playerClaims.getOrDefault(SERVER_UUID, new CustomSet<>())
-                .stream()
-                .mapToInt(Claim::getId)
-                .max()
-                .orElse(-1) + 1;
+        return findFreeId(SERVER_UUID);
     }
     
     /**
@@ -2053,7 +2321,9 @@ public class ClaimMain {
         int[] i = {0};
         int max_i = 0;
         int protected_areas_count = 0;
-        Map<String,String> owners = new HashMap<>();
+        // While the claims are read in bulk, their boss bars wait: each online player's is set once at the end of a
+        // reload (a refresh per claim queued one task per claim). A claim registered later, with its world, sets them.
+        boolean[] bulk = {true};
         try (Connection connection = instance.getDataSource().getConnection()) {
             String getQuery = "SELECT * FROM scs_claims_1";
             try (PreparedStatement preparedStatement = connection.prepareStatement(getQuery)) {
@@ -2071,14 +2341,8 @@ public class ClaimMain {
                         String owner = resultSet.getString("owner_name");
                         if (uuid_owner.equals(SERVER_UUID)) protected_areas_count++;
 
-                        // World data
+                        // World data (the world itself is looked up when the claim is registered, below)
                         String world_name = resultSet.getString("world_name");
-                        World check_world = Bukkit.getWorld(world_name);
-                        World world = check_world == null ? Bukkit.createWorld(new WorldCreator(world_name)) : check_world;
-                        if (world == null) {
-                        	instance.info("Error when loading world, id claim: " + String.valueOf(id));
-                        	continue;
-                        }
 
                         // Location data
                         String[] parts = resultSet.getString("location").split(";");
@@ -2087,7 +2351,6 @@ public class ClaimMain {
                         double L_Z = Double.parseDouble(parts[2]);
                         float L_Yaw = (float) Double.parseDouble(parts[3]);
                         float L_Pitch = (float) Double.parseDouble(parts[4]);
-                        Location location = new Location(world, L_X, L_Y, L_Z, L_Yaw, L_Pitch);
 
                         // Members data
                         String s_members = resultSet.getString("members");
@@ -2154,76 +2417,15 @@ public class ClaimMain {
                         boolean sale = resultSet.getBoolean("for_sale");
                         long price = resultSet.getLong("sale_price");
 
-                        // Chunks data
+                        // Chunks data: their coordinates only
                         String chunksData = resultSet.getString("chunks");
-                        Set<Chunk> chunks = ConcurrentHashMap.newKeySet();
-                        i[0]++;
-
-                        Runnable task = () -> {
-                            Claim claim = new Claim(uuid_owner, new CustomSet<>(chunks), owner, new CustomSet<>(members), location, name, description, new LinkedHashMap<>(perms), sale, price, new CustomSet<>(bans), id);
-
-                            // Add chunks
-                            chunks.forEach(c -> listClaims.put(c, claim));
-
-                            // Maps
-                            if (instance.getSettings().getBooleanSetting("dynmap") && instance.getDynmap() != null) instance.getDynmap().createClaimZone(claim);
-                            if (instance.getSettings().getBooleanSetting("bluemap") && instance.getBluemap() != null) instance.getBluemap().createClaimZone(claim);
-                            if (instance.getSettings().getBooleanSetting("pl3xmap") && instance.getPl3xMap() != null) instance.getPl3xMap().createClaimZone(claim);
-
-                            // Keep chunks loaded
-                            if (instance.getSettings().getBooleanSetting("keep-chunks-loaded")) {
-                                if (instance.isFolia()) {
-                                    chunks.forEach(c -> Bukkit.getRegionScheduler().execute(instance, world, c.getX(), c.getZ(), () -> c.setForceLoaded(true)));
-                                } else {
-                                    List<CompletableFuture<Void>> keepLoadedFutures = chunks.stream()
-                                        .map(chunk -> CompletableFuture.runAsync(() -> {
-                                            Bukkit.getScheduler().callSyncMethod(instance, (Callable<Void>) () -> {
-                                                chunk.setForceLoaded(true);
-                                                return null;
-                                            });
-                                        }))
-                                        .collect(Collectors.toList());
-
-                                    CompletableFuture<Void> allKeptLoaded = CompletableFuture.allOf(keepLoadedFutures.toArray(new CompletableFuture[0]));
-                                    allKeptLoaded.join();
-                                }
-                            }
-
-                            // Add claim to owner
-                            if (owner != null) {
-                                if(!owner.equals("*")) owners.put(owner, uuid_owner.toString());
-                                playerClaims.computeIfAbsent(uuid_owner, k -> new CustomSet<>()).add(claim);
-                            }
-
-                            // Enable bossbar
-                            instance.getBossBars().activateBossBar(chunks);
-                        };
-
-                        List<CompletableFuture<Void>> futures = new ArrayList<>();
+                        List<int[]> coords = new ArrayList<>();
                         try {
                             byte[] data = Base64.getDecoder().decode(chunksData);
                             try (ObjectInputStream objectInputStream = new ObjectInputStream(new ByteArrayInputStream(data))) {
                                 while (true) {
                                     try {
-                                        int x = objectInputStream.readInt();
-                                        int z = objectInputStream.readInt();
-                                        CompletableFuture<Void> future;
-                                        if (instance.isFolia()) {
-                                            future = world.getChunkAtAsync(x, z).thenAccept(chunk -> {
-                                                synchronized (chunks) {
-                                                    chunks.add(chunk);
-                                                }
-                                            }).exceptionally(ex -> {
-                                                instance.getLogger().severe("Failed to load chunk asynchronously during claim load: " + ex.getMessage());
-                                                ex.printStackTrace();
-                                                return null;
-                                            });
-                                        } else {
-                                            Chunk chunk = world.getChunkAt(x, z);
-                                            chunks.add(chunk);
-                                            future = CompletableFuture.completedFuture(null);
-                                        }
-                                        futures.add(future);
+                                        coords.add(new int[] { objectInputStream.readInt(), objectInputStream.readInt() });
                                     } catch (EOFException e) {
                                         break;
                                     }
@@ -2234,14 +2436,47 @@ public class ClaimMain {
                             e.printStackTrace();
                         }
 
-                        CompletableFuture<Void> allOf = CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]));
-                        allOf.thenRun(() -> {
-                            task.run();
-                        }).exceptionally(ex -> {
-                            instance.getLogger().severe("Failed to complete async chunk loading: " + ex.getMessage());
-                            ex.printStackTrace();
-                            return null;
-                        });
+                        // Registers the claim in its world. Its chunks are known by their coordinates and none is
+                        // loaded: they used to be, one by one, synchronously on Paper, and on Folia a claim was only
+                        // protected once every one of its chunks had loaded.
+                        Consumer<World> register = world -> {
+                            Location location = new Location(world, L_X, L_Y, L_Z, L_Yaw, L_Pitch);
+                            Set<Chunk> chunks = new CustomSet<>();
+                            for (int[] c : coords) {
+                                chunks.add(chunkAt(world, c[0], c[1]));
+                            }
+                            Claim claim = new Claim(uuid_owner, chunks, owner, new CustomSet<>(members), location, name, description, new LinkedHashMap<>(perms), sale, price, new CustomSet<>(bans), id);
+
+                            // Add chunks
+                            chunks.forEach(c -> listClaims.put(c, claim));
+
+                            // Maps
+                            if (instance.getSettings().getBooleanSetting("dynmap") && instance.getDynmap() != null) instance.getDynmap().createClaimZone(claim);
+                            if (instance.getSettings().getBooleanSetting("bluemap") && instance.getBluemap() != null) instance.getBluemap().createClaimZone(claim);
+                            if (instance.getSettings().getBooleanSetting("pl3xmap") && instance.getPl3xMap() != null) instance.getPl3xMap().createClaimZone(claim);
+
+                            // Keep chunks loaded
+                            keepChunksLoaded(chunks);
+
+                            // Add claim to owner
+                            if (owner != null) {
+                                playerClaims.computeIfAbsent(uuid_owner, k -> new CustomSet<>()).add(claim);
+                            }
+
+                            // Enable bossbar
+                            if (!bulk[0]) instance.getBossBars().activateBossBar(chunks);
+                        };
+
+                        // A world that is not loaded is never created here (a deleted world would be generated again):
+                        // its claims wait for it to load, if it ever does.
+                        World world = Bukkit.getWorld(world_name);
+                        if (world == null) {
+                        	pendingWorldClaims.computeIfAbsent(world_name, k -> Collections.synchronizedList(new ArrayList<>()))
+                        		.add(new PendingClaim(uuid_owner, id, name, register));
+                        	continue;
+                        }
+                        i[0]++;
+                        register.accept(world);
                     }
                 }
             } catch (SQLException e) {
@@ -2254,65 +2489,339 @@ public class ClaimMain {
 			e1.printStackTrace();
 		}
 
+        bulk[0] = false;
         instance.getLogger().info("Loaded " + getNumberSeparate(String.valueOf(i[0])) + "/" + getNumberSeparate(String.valueOf(max_i)) + " claims (" + getNumberSeparate(String.valueOf(protected_areas_count)) + " protected areas)");
+        if (!pendingWorldClaims.isEmpty()) {
+        	pendingWorldClaims.forEach((worldName, claims) -> instance.getLogger().warning(getNumberSeparate(String.valueOf(claims.size()))
+        			+ " claims are in the world '" + worldName + "', which is not loaded: they will be loaded with it."));
+        }
         return;
+    }
+
+    /**
+     * Claims one chunk for a player who pays {@code price} for it. The chunk is reserved (two players never pay for
+     * the same chunk), the money taken with the economy's answer checked, then the claim written; when it cannot be
+     * written, the money goes back.
+     *
+     * @param player the player
+     * @param cPlayer the player's data
+     * @param chunk the chunk
+     * @param price the price (0 when free)
+     */
+    public void buyAndCreateClaim(Player player, CPlayer cPlayer, Chunk chunk, double price) {
+    	Set<Chunk> reserved = Set.of(chunk);
+    	if (!reserveChunks(reserved)) {
+    		instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("claim-in-progress")));
+    		return;
+    	}
+    	chargeThen(player, price, () -> createClaim(player, chunk).whenComplete((success, ex) -> {
+    		releaseChunks(reserved);
+    		if (ex == null && Boolean.TRUE.equals(success)) {
+    			instance.executeEntitySync(player, () -> {
+    				sendPaid(player, price, "you-paid-claim");
+    				int remainingClaims = cPlayer.getMaxClaims() - cPlayer.getClaimsCount();
+    				player.sendMessage(instance.getLanguage().getMessage("create-claim-success").replace("%remaining-claims%", getNumberSeparate(String.valueOf(remainingClaims))));
+    			});
+    			if (instance.getSettings().getBooleanSetting("claim-particles")) displayChunks(player, new CustomSet<>(Set.of(chunk)), true, false);
+    		} else {
+    			giveBack(player, price, "A claim", ex);
+    		}
+    	}), () -> releaseChunks(reserved));
+    }
+    
+    /**
+     * Claims the chunks of a radius for a player who pays {@code price} for them, as {@link #buyAndCreateClaim}.
+     *
+     * @param player the player
+     * @param cPlayer the player's data
+     * @param chunks the chunks
+     * @param radius the radius
+     * @param price the price (0 when free)
+     */
+    public void buyAndCreateClaimRadius(Player player, CPlayer cPlayer, Set<Chunk> chunks, int radius, double price) {
+    	if (chunks.isEmpty()) return;
+    	if (!reserveChunks(chunks)) {
+    		instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("claim-in-progress")));
+    		return;
+    	}
+    	chargeThen(player, price, () -> createClaimRadius(player, new CustomSet<>(chunks), radius).whenComplete((success, ex) -> {
+    		releaseChunks(chunks);
+    		if (ex == null && Boolean.TRUE.equals(success)) {
+    			if (instance.getSettings().getBooleanSetting("claim-particles")) {
+    				displayChunkBorderWithRadius(player, radius);
+    			}
+    			// The new claim, by one of its chunks: no chunk is read where the player stands now.
+    			Claim claim = getClaim(chunks.iterator().next());
+    			String claimName = claim == null ? "" : claim.getName();
+    			instance.executeEntitySync(player, () -> {
+    				sendPaid(player, price, "you-paid-claim");
+    				int remainingClaims = cPlayer.getMaxClaims() - cPlayer.getClaimsCount();
+    				player.sendMessage(instance.getLanguage().getMessage("create-claim-radius-success").replace("%number%", getNumberSeparate(String.valueOf(chunks.size()))).replace("%remaining-claims%", getNumberSeparate(String.valueOf(remainingClaims))).replace("%claim-name%", claimName));
+    			});
+    		} else {
+    			giveBack(player, price, "A radius claim", ex);
+    		}
+    	}), () -> releaseChunks(chunks));
+    }
+    
+    /**
+     * Adds a chunk to a claim for a player who pays {@code price} for it, as {@link #buyAndCreateClaim}.
+     *
+     * @param player the player
+     * @param claim the claim
+     * @param chunk the chunk
+     * @param price the price (0 when free)
+     */
+    public void buyAndAddChunk(Player player, Claim claim, Chunk chunk, double price) {
+    	Set<Chunk> reserved = Set.of(chunk);
+    	if (!reserveChunks(reserved)) {
+    		instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("claim-in-progress")));
+    		return;
+    	}
+    	chargeThen(player, price, () -> addClaimChunk(claim, chunk).whenComplete((success, ex) -> {
+    		releaseChunks(reserved);
+    		if (ex == null && Boolean.TRUE.equals(success)) {
+    			instance.executeEntitySync(player, () -> {
+    				sendPaid(player, price, "you-paid-chunk");
+    				player.sendMessage(instance.getLanguage().getMessage("add-chunk-successful")
+    					.replace("%chunk%", "["+chunk.getWorld().getName()+";"+String.valueOf(chunk.getX())+";"+String.valueOf(chunk.getZ())+"]")
+    					.replace("%claim-name%", claim.getName()));
+    			});
+    			if (instance.getSettings().getBooleanSetting("claim-particles")) displayChunks(player, new CustomSet<>(claim.getChunks()), true, false);
+    		} else {
+    			giveBack(player, price, "The addition of a chunk to claim '" + claim.getName() + "'", ex);
+    		}
+    	}), () -> releaseChunks(reserved));
+    }
+    
+    /**
+     * Tells a player what they paid, when they paid something.
+     */
+    private void sendPaid(Player player, double price, String key) {
+    	if (price <= 0) return;
+    	player.sendMessage(instance.getLanguage().getMessage(key).replace("%price%", formatMoney(price)).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol")));
+    }
+    
+    /**
+     * After a paid action that could not be done: the money goes back and the player is told.
+     */
+    private void giveBack(Player player, double price, String what, Throwable ex) {
+    	if (ex != null) {
+    		instance.getLogger().severe(what + " failed: " + ex.getMessage());
+    	}
+    	if (price > 0) {
+    		refund(player.getUniqueId(), player.getName(), price, what + " by " + player.getName());
+    		instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("claim-refunded").replace("%price%", formatMoney(price)).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol"))));
+    	} else {
+    		instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("error")));
+    	}
+    }
+    
+    /**
+     * The number of chunks a player's claims hold, by account.
+     *
+     * @param ownerId the player's UUID
+     * @return the number of chunks
+     */
+    public int countPlayerChunks(UUID ownerId) {
+    	int count = 0;
+    	for (Claim claim : new ArrayList<>(getPlayerClaims(ownerId))) {
+    		count += claim.getChunks().size();
+    	}
+    	return count;
+    }
+    
+    /**
+     * Auto-claim of the chunk a player just walked, rode or teleported into. One copy for every server type: the
+     * copies had drifted, two of them skipping the WorldGuard flag.
+     *
+     * @param player The player.
+     * @param cPlayer The custom player object.
+     * @param chunk The chunk (a real chunk: it is stored in the claim).
+     * @param world The world name.
+     */
+    public void autoClaim(Player player, CPlayer cPlayer, Chunk chunk, String world) {
+        if (instance.getSettings().getWorldMode(world) == WorldMode.DISABLED) {
+            player.sendMessage(instance.getLanguage().getMessage("autoclaim-world-disabled").replace("%world%", world));
+            cPlayer.setClaimAuto("");
+            return;
+        }
+        
+        // WorldGuard regions that do not allow claims
+        if (instance.getSettings().getBooleanSetting("worldguard") && !instance.getWorldGuard().checkFlagClaimInChunk(chunk)) {
+            player.sendMessage(instance.getLanguage().getMessage("worldguard-cannot-claim-in-region"));
+            return;
+        }
+    	
+    	// Check if the chunk is already claimed
+        if (checkIfClaimExists(chunk)) {
+        	handleClaimConflict(player, chunk);
+        	return;
+        }
+        
+        // Check if there is chunk near
+        if(!isAreaClaimFreeSync(chunk, cPlayer.getClaimDistance(), player.getUniqueId())) {
+        	player.sendMessage(instance.getLanguage().getMessage("cannot-claim-because-claim-near"));
+        	return;
+        }
+        
+        // Check if the player can claim
+        if (!cPlayer.canClaim()) {
+        	player.sendMessage(instance.getLanguage().getMessage("cant-claim-anymore"));
+            return;
+        }
+        
+        // Check if the player can pay
+        double price = 0;
+        if (instance.getSettings().getBooleanSetting("economy") && instance.getSettings().getBooleanSetting("claim-cost")) {
+            price = instance.getSettings().getBooleanSetting("claim-cost-multiplier") ? cPlayer.getMultipliedCost() : cPlayer.getCost();
+            double balance = instance.getVault().getPlayerBalance(player);
+            if (balance < price) {
+            	player.sendMessage(instance.getLanguage().getMessage("buy-but-not-enough-money-claim").replace("%missing-price%", formatMoney(price - balance)).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol")));
+                return;
+            }
+        }
+        
+        // Create claim
+        buyAndCreateClaim(player, cPlayer, chunk, price);
+    }
+    
+    /**
+     * Auto-adding of the chunk a player just walked, rode or teleported into to their target claim. One copy for
+     * every server type, like {@link #autoClaim}.
+     *
+     * @param player The player.
+     * @param cPlayer The custom player object.
+     * @param chunk The chunk (a real chunk: it is stored in the claim).
+     * @param world The world name.
+     */
+    public void autoAddChunk(Player player, CPlayer cPlayer, Chunk chunk, String world) {
+        if (instance.getSettings().getWorldMode(world) == WorldMode.DISABLED) {
+            player.sendMessage(instance.getLanguage().getMessage("autoaddchunk-world-disabled").replace("%world%", world));
+            cPlayer.setClaimAuto("");
+            return;
+        }
+        
+        // WorldGuard regions that do not allow claims
+        if (instance.getSettings().getBooleanSetting("worldguard") && !instance.getWorldGuard().checkFlagClaimInChunk(chunk)) {
+            player.sendMessage(instance.getLanguage().getMessage("worldguard-cannot-claim-in-region"));
+            return;
+        }
+        
+    	Claim claim = cPlayer.getTargetClaimChunk();
+    	if(claim == null) return;
+        if(checkIfClaimExists(chunk)) {
+        	Claim claim_target = getClaim(chunk);
+        	if(claim_target.getUUID().equals(player.getUniqueId())) {
+        		if(claim_target.equals(claim)) {
+        			player.sendMessage(instance.getLanguage().getMessage("add-chunk-already-in-claim")
+        					.replace("%claim-name%", claim.getName()));
+        		} else {
+        			player.sendMessage(instance.getLanguage().getMessage("add-chunk-already-owner")
+        					.replace("%claim-name%", claim.getName())
+        					.replace("%claim-name-1%", claim_target.getName()));
+        		}
+        	} else {
+        		player.sendMessage(instance.getLanguage().getMessage("add-chunk-not-owner"));
+        	}
+        	return;
+        }
+        Set<Chunk> chunks = new HashSet<>(claim.getChunks());
+        if(!cPlayer.canClaimTotalWithNumber(countPlayerChunks(player.getUniqueId())+1)) {
+        	player.sendMessage(instance.getLanguage().getMessage("cant-claim-with-so-many-chunks"));
+        	return;
+        }
+        if(!cPlayer.canClaimWithNumber(chunks.size()+1)) {
+        	player.sendMessage(instance.getLanguage().getMessage("cant-claim-with-so-many-chunks"));
+        	return;
+        }
+        chunks.add(chunk);
+        if(!areChunksInSameWorld(chunks)) {
+        	player.sendMessage(instance.getLanguage().getMessage("chunks-must-be-from-same-world"));
+        	return;
+        }
+        chunks.remove(chunk);
+        if(!isAnyChunkAdjacent(chunks, chunk)) {
+        	player.sendMessage(instance.getLanguage().getMessage("one-chunk-must-be-adjacent"));
+        	return;
+        }
+        
+        // Check if there is chunk near
+        if(!isAreaClaimFreeSync(chunk, cPlayer.getClaimDistance(), player.getUniqueId())) {
+        	player.sendMessage(instance.getLanguage().getMessage("cannot-claim-because-claim-near"));
+        	return;
+        }
+        
+        // Check if the player can pay
+        double price = 0;
+        if (instance.getSettings().getBooleanSetting("economy") && instance.getSettings().getBooleanSetting("chunk-cost")) {
+            price = instance.getSettings().getBooleanSetting("chunk-cost-multiplier") ? cPlayer.getChunkMultipliedCost(chunks.size()) : cPlayer.getChunkCost();
+            double balance = instance.getVault().getPlayerBalance(player);
+            if (balance < price) {
+            	player.sendMessage(instance.getLanguage().getMessage("buy-but-not-enough-money-claim").replace("%missing-price%", formatMoney(price - balance)).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol")));
+                return;
+            }
+        }
+        
+        // Add the chunk
+        buyAndAddChunk(player, claim, chunk, price);
     }
 
     /**
      * Creates a new claim for the player.
      *
      * @param player the player creating the claim
-     * @param chunk  the chunk to claim
+     * @param chunkIn the chunk to claim
      */
-    public CompletableFuture<Boolean> createClaim(Player player, Chunk chunk) {
+    public CompletableFuture<Boolean> createClaim(Player player, Chunk chunkIn) {
+    	Chunk chunk = toStored(chunkIn);
     	return CompletableFuture.supplyAsync(() -> {
             try {
 	    		// Get data
 		        String playerName = player.getName();
 		        UUID playerId = player.getUniqueId();
 		        CPlayer cPlayer = instance.getPlayerMain().getCPlayer(playerId);
-		
-		        // Update player claims count
-		        cPlayer.setClaimsCount(cPlayer.getClaimsCount() + 1);
-		
+		        Location location = player.getLocation();
+
 		        // Create default values, name, loc, perms and Claim
-		        int id = findFreeId(playerId);
 		        String uuid = playerId.toString();
-		        String claimName = "claim-" + String.valueOf(id);
 		        String description = instance.getLanguage().getMessage("default-description");
-		        String locationString = getLocationString(player.getLocation());
+		        String locationString = getLocationString(location);
 		        Map<String,LinkedHashMap<String, Boolean>> perms = new HashMap<>(instance.getSettings().getDefaultValues());
-		        Claim newClaim = new Claim(playerId, new CustomSet<>(Set.of(chunk)), playerName, new CustomSet<>(Set.of(playerId)), player.getLocation(), claimName, description, new HashMap<>(perms), false, 0, new CustomSet<>(),id);
-		
-		        // Add claim to claims list and player claims list
-		        listClaims.put(chunk, newClaim);
-		        playerClaims.computeIfAbsent(player.getUniqueId(), k -> new CustomSet<>()).add(newClaim);
-		        
+		        Claim newClaim;
+		        synchronized (claimWriteLock) {
+		        	// Checked again where it is written: of two players claiming this chunk at once, the second is
+		        	// refused here (and given back what they paid by the caller) instead of overwriting the first.
+		        	if (listClaims.containsKey(chunk)) return false;
+			        int id = findFreeId(playerId);
+			        String claimName = "claim-" + String.valueOf(id);
+			        newClaim = new Claim(playerId, new CustomSet<>(Set.of(chunk)), playerName, new CustomSet<>(Set.of(playerId)), location, claimName, description, new HashMap<>(perms), false, 0, new CustomSet<>(),id);
+
+			        // The database first: a claim that could not be written is never shown as made.
+			        if (!insertClaimIntoDatabase(id, uuid, playerName, claimName, description, chunk, locationString)) return false;
+
+			        // Add claim to claims list and player claims list
+			        listClaims.put(chunk, newClaim);
+			        playerClaims.computeIfAbsent(player.getUniqueId(), k -> new CustomSet<>()).add(newClaim);
+		        }
+
+		        // Update player claims count
+		        if (cPlayer != null) cPlayer.setClaimsCount(cPlayer.getClaimsCount() + 1);
+
 		        // Create bossbars and maps
 		        if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().createClaimZone(newClaim);
 		        if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().createClaimZone(newClaim);
 		        if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().createClaimZone(newClaim);
-		        if (instance.getSettings().getBooleanSetting("keep-chunks-loaded")) {
-	            	if(instance.isFolia()) {
-	            		Bukkit.getRegionScheduler().execute(instance, chunk.getWorld(), chunk.getX(), chunk.getZ(), () -> chunk.setForceLoaded(true));
-	            	} else {
-	            		Bukkit.getScheduler().callSyncMethod(instance, (Callable<Void>) () -> {
-	            			chunk.setForceLoaded(true);
-	            			return null;
-	            		});
-	            	}
-		        }
+		        keepChunksLoaded(Set.of(chunk));
 		        instance.executeSync(() -> instance.getBossBars().activateBossBar(chunk));
 		        getMapAutoForChunks(Set.of(chunk));
                 updateWeatherChunk(newClaim);
                 updateFlyChunk(newClaim);
-                
+
                 // Call event
                 ClaimCreateEvent event = new ClaimCreateEvent(newClaim);
                 instance.executeSync(() -> Bukkit.getPluginManager().callEvent(event));
-		        
-		        // Update database
-		        return insertClaimIntoDatabase(id, uuid, playerName, claimName, description, chunk, locationString);
+		        return true;
             } catch (Exception e) {
                 instance.getLogger().severe("Failed to create claim: " + e.getMessage());
                 e.printStackTrace();
@@ -2360,42 +2869,40 @@ public class ClaimMain {
             try {
 		        // Create default values, name, loc, perms and Claim
 		        String uuid = SERVER_UUID.toString();
-		        int id = findFreeIdProtectedArea();
-		        String claimName = "admin-" + String.valueOf(id);
 		        String description = instance.getLanguage().getMessage("default-description");
-		        String locationString = getLocationString(player.getLocation());
+		        Location location = player.getLocation();
+		        String locationString = getLocationString(location);
 		        Map<String,LinkedHashMap<String, Boolean>> perms = new HashMap<>(instance.getSettings().getDefaultValues());
-		        Claim newClaim = new Claim(SERVER_UUID, new CustomSet<>(Set.of(chunk)), "*", new CustomSet<>(), player.getLocation(), claimName, description, new HashMap<>(perms), false, 0, new CustomSet<>(),id);
-		
-		        // Add claim to claims list and protected areas list ("*" in playerClaims)
-		        listClaims.put(chunk, newClaim);
-		        playerClaims.computeIfAbsent(SERVER_UUID, k -> new CustomSet<>()).add(newClaim);
-		
+		        Claim newClaim;
+		        synchronized (claimWriteLock) {
+		        	// Checked again where it is written: two claims never share a chunk.
+		        	if (listClaims.containsKey(chunk)) return false;
+			        int id = findFreeIdProtectedArea();
+			        String claimName = "admin-" + String.valueOf(id);
+			        newClaim = new Claim(SERVER_UUID, new CustomSet<>(Set.of(chunk)), "*", new CustomSet<>(), location, claimName, description, new HashMap<>(perms), false, 0, new CustomSet<>(),id);
+
+			        // The database first: a claim that could not be written is never shown as made.
+			        if (!insertClaimIntoDatabase(id, uuid, "*", claimName, description, chunk, locationString)) return false;
+
+			        // Add claim to claims list and protected areas list ("*" in playerClaims)
+			        listClaims.put(chunk, newClaim);
+			        playerClaims.computeIfAbsent(SERVER_UUID, k -> new CustomSet<>()).add(newClaim);
+		        }
+
 		        // Create bossbars and maps
 		        if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().createClaimZone(newClaim);
 		        if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().createClaimZone(newClaim);
 		        if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().createClaimZone(newClaim);
-		        if (instance.getSettings().getBooleanSetting("keep-chunks-loaded")) {
-	            	if(instance.isFolia()) {
-	            		Bukkit.getRegionScheduler().execute(instance, chunk.getWorld(), chunk.getX(), chunk.getZ(), () -> chunk.setForceLoaded(true));
-	            	} else {
-	            		Bukkit.getScheduler().callSyncMethod(instance, (Callable<Void>) () -> {
-	            			chunk.setForceLoaded(true);
-	            			return null;
-	            		});
-	            	}
-		        }
+		        keepChunksLoaded(Set.of(chunk));
 		        instance.executeSync(() -> instance.getBossBars().activateBossBar(chunk));
 		        getMapAutoForChunks(Set.of(chunk));
                 updateWeatherChunk(newClaim);
                 updateFlyChunk(newClaim);
-                
+
                 // Call event
                 ClaimCreateEvent event = new ClaimCreateEvent(newClaim);
                 instance.executeSync(() -> Bukkit.getPluginManager().callEvent(event));
-		
-		        // Updata database
-		        return insertClaimIntoDatabase(id, uuid, "*", claimName, description, chunk, locationString);
+		        return true;
             } catch (Exception e) {
                 instance.getLogger().severe("Failed to create protected area: " + e.getMessage());
                 e.printStackTrace();
@@ -2460,73 +2967,66 @@ public class ClaimMain {
 	
 	            // Get uuid of the player
 	            String uuid = player.getUniqueId().toString();
-	
+
 	            // Create default values, name, loc, perms and Claim
-	            int id = findFreeId(playerId);
-	            String claimName = "claim-" + id;
 	            String description = instance.getLanguage().getMessage("default-description");
-	            String locationString = getLocationString(player.getLocation());
+	            Location location = player.getLocation();
+	            String locationString = getLocationString(location);
 	            Map<String,LinkedHashMap<String, Boolean>> perms = new HashMap<>(instance.getSettings().getDefaultValues());
-	            Claim newClaim = new Claim(playerId, new CustomSet<>(chunks), playerName, new CustomSet<>(Set.of(playerId)), player.getLocation(), claimName, description, new HashMap<>(perms), false, 0, new CustomSet<>(), id);
-	
-	            // Add the claim to claims list of the player
-	            playerClaims.computeIfAbsent(player.getUniqueId(), k -> new CustomSet<>()).add(newClaim);
-	
+	            Claim newClaim;
+	            synchronized (claimWriteLock) {
+	            	// Checked again where they are written: two claims never share a chunk.
+	            	for (Chunk c : chunks) {
+	            		if (listClaims.containsKey(c)) return false;
+	            	}
+		            int id = findFreeId(playerId);
+		            String claimName = "claim-" + id;
+		            newClaim = new Claim(playerId, new CustomSet<>(chunks), playerName, new CustomSet<>(Set.of(playerId)), location, claimName, description, new HashMap<>(perms), false, 0, new CustomSet<>(), id);
+
+		            // Update database, first: a claim that could not be written is never shown as made
+		            try (Connection connection = instance.getDataSource().getConnection();
+		                 PreparedStatement stmt = connection.prepareStatement(
+		                         "INSERT INTO scs_claims_1 (id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, bans) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+		                stmt.setInt(1, id);
+		                stmt.setString(2, uuid);
+		                stmt.setString(3, playerName);
+		                stmt.setString(4, claimName);
+		                stmt.setString(5, description);
+		                stmt.setString(6, serializeChunks(chunks));
+		                stmt.setString(7, location.getWorld().getName());
+		                stmt.setString(8, locationString);
+		                stmt.setString(9, uuid);
+		                stmt.setString(10, instance.getSettings().getDefaultValuesCode("all"));
+		                stmt.setString(11, "");
+		                stmt.executeUpdate();
+		            } catch (SQLException e) {
+		                instance.getLogger().severe("Failed to insert radius claim into database: " + e.getMessage());
+		                e.printStackTrace();
+		                return false;
+		            }
+
+		            // Add the claim to claims list of the player
+		            playerClaims.computeIfAbsent(player.getUniqueId(), k -> new CustomSet<>()).add(newClaim);
+		            chunks.forEach(c -> listClaims.put(c, newClaim));
+	            }
+
 	            // Update their claims count
-	            cPlayer.setClaimsCount(cPlayer.getClaimsCount() + 1);
-	
+	            if (cPlayer != null) cPlayer.setClaimsCount(cPlayer.getClaimsCount() + 1);
+
 	            // Create bossbars, maps
-	            List<Integer> X = Collections.synchronizedList(new ArrayList<>());
-	            List<Integer> Z = Collections.synchronizedList(new ArrayList<>());
 	            instance.executeSync(() -> instance.getBossBars().activateBossBar(chunks));
-	            chunks.forEach(c -> {
-	                listClaims.put(c, newClaim);
-	                X.add(c.getX());
-	                Z.add(c.getZ());
-	            });
 	            if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().createClaimZone(newClaim);
 	            if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().createClaimZone(newClaim);
 	            if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().createClaimZone(newClaim);
-	            if (instance.getSettings().getBooleanSetting("keep-chunks-loaded")) {
-	            	if(instance.isFolia()) {
-	            		chunks.forEach(c -> Bukkit.getRegionScheduler().execute(instance, c.getWorld(), c.getX(), c.getZ(), () -> c.setForceLoaded(true)));
-	            	} else {
-	            		Bukkit.getScheduler().callSyncMethod(instance, (Callable<Void>) () -> {
-	            			instance.executeSync(() -> chunks.forEach(c -> c.setForceLoaded(true)));
-	            			return null;
-	            		});
-	            	}
-	            }
+	            keepChunksLoaded(chunks);
 	            getMapAutoForChunks(chunks);
                 updateWeatherChunk(newClaim);
                 updateFlyChunk(newClaim);
-                
+
                 // Call event
                 ClaimCreateEvent event = new ClaimCreateEvent(newClaim);
                 instance.executeSync(() -> Bukkit.getPluginManager().callEvent(event));
-	
-	            // Update database
-	            try (Connection connection = instance.getDataSource().getConnection();
-	                 PreparedStatement stmt = connection.prepareStatement(
-	                         "INSERT INTO scs_claims_1 (id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, bans) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-	                stmt.setInt(1, id);
-	                stmt.setString(2, uuid);
-	                stmt.setString(3, playerName);
-	                stmt.setString(4, claimName);
-	                stmt.setString(5, description);
-	                stmt.setString(6, serializeChunks(chunks));
-	                stmt.setString(7, player.getWorld().getName());
-	                stmt.setString(8, locationString);
-	                stmt.setString(9, uuid);
-	                stmt.setString(10, instance.getSettings().getDefaultValuesCode("all"));
-	                stmt.setString(11, "");
-	                stmt.executeUpdate();
-	                return true;
-	            } catch (SQLException e) {
-	                instance.getLogger().severe("Failed to insert radius claim into database: " + e.getMessage());
-	                e.printStackTrace();
-	                return false;
-	            }
+                return true;
             } catch (Exception e) {
                 instance.getLogger().severe("Failed to create radius claim: " + e.getMessage());
                 e.printStackTrace();
@@ -2550,68 +3050,61 @@ public class ClaimMain {
 		        String playerName = "*";
 		        
 		        // Create default values, name, loc, perms and Claim
-		        int id = findFreeIdProtectedArea();
-		        String claimName = "admin-" + String.valueOf(id);
 		        String description = instance.getLanguage().getMessage("default-description");
-		        String locationString = getLocationString(player.getLocation());
+		        Location location = player.getLocation();
+		        String locationString = getLocationString(location);
 		        Map<String,LinkedHashMap<String, Boolean>> perms = new HashMap<>(instance.getSettings().getDefaultValues());
-		        Claim newClaim = new Claim(SERVER_UUID, new CustomSet<>(chunks), playerName, new CustomSet<>(), player.getLocation(), claimName, description, new HashMap<>(perms), false, 0, new CustomSet<>(),id);
-		
-		        // Add the claim to protected areas list
-		        playerClaims.computeIfAbsent(SERVER_UUID, k -> new CustomSet<>()).add(newClaim);
-		        
+		        Claim newClaim;
+		        synchronized (claimWriteLock) {
+	            	// Checked again where they are written: two claims never share a chunk.
+	            	for (Chunk c : chunks) {
+	            		if (listClaims.containsKey(c)) return false;
+	            	}
+			        int id = findFreeIdProtectedArea();
+			        String claimName = "admin-" + String.valueOf(id);
+			        newClaim = new Claim(SERVER_UUID, new CustomSet<>(chunks), playerName, new CustomSet<>(), location, claimName, description, new HashMap<>(perms), false, 0, new CustomSet<>(),id);
+
+			        // Update database, first: a claim that could not be written is never shown as made
+		            try (Connection connection = instance.getDataSource().getConnection();
+		                    PreparedStatement stmt = connection.prepareStatement(
+		                    		"INSERT INTO scs_claims_1 (id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, bans) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+		                   stmt.setInt(1, id);
+		            	   stmt.setString(2, SERVER_UUID.toString());
+		            	   stmt.setString(3, "*");
+		                   stmt.setString(4, claimName);
+		                   stmt.setString(5, description);
+		                   stmt.setString(6, serializeChunks(chunks));
+		                   stmt.setString(7, location.getWorld().getName());
+		                   stmt.setString(8, locationString);
+		                   stmt.setString(9, "");
+		                   stmt.setString(10, instance.getSettings().getDefaultValuesCode("all"));
+		                   stmt.setString(11, "");
+		                   stmt.executeUpdate();
+		            } catch (SQLException e) {
+		                instance.getLogger().severe("Failed to insert admin radius claim into database: " + e.getMessage());
+		                e.printStackTrace();
+		                return false;
+		            }
+
+			        // Add the claim to protected areas list
+			        playerClaims.computeIfAbsent(SERVER_UUID, k -> new CustomSet<>()).add(newClaim);
+			        chunks.forEach(c -> listClaims.put(c, newClaim));
+		        }
+
 		        // Create bossbars, maps
-		        List<Integer> X = Collections.synchronizedList(new ArrayList<>());
-		        List<Integer> Z = Collections.synchronizedList(new ArrayList<>());
 		        instance.executeSync(() -> instance.getBossBars().activateBossBar(chunks));
-		        chunks.forEach(c -> {
-		            listClaims.put(c, newClaim);
-		            X.add(c.getX());
-		            Z.add(c.getZ());
-		        });
 	            if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().createClaimZone(newClaim);
 	            if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().createClaimZone(newClaim);
 	            if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().createClaimZone(newClaim);
-	            if (instance.getSettings().getBooleanSetting("keep-chunks-loaded")) {
-	            	if(instance.isFolia()) {
-	            		chunks.forEach(c -> Bukkit.getRegionScheduler().execute(instance, c.getWorld(), c.getX(), c.getZ(), () -> c.setForceLoaded(true)));
-	            	} else {
-	            		Bukkit.getScheduler().callSyncMethod(instance, (Callable<Void>) () -> {
-	            			instance.executeSync(() -> chunks.forEach(c -> c.setForceLoaded(true)));
-	            			return null;
-	            		});
-	            	}
-	            }
+	            keepChunksLoaded(chunks);
 	            getMapAutoForChunks(chunks);
                 updateWeatherChunk(newClaim);
                 updateFlyChunk(newClaim);
-                
+
                 // Call event
                 ClaimCreateEvent event = new ClaimCreateEvent(newClaim);
                 instance.executeSync(() -> Bukkit.getPluginManager().callEvent(event));
-		        
-		        // Update database
-	            try (Connection connection = instance.getDataSource().getConnection();
-	                    PreparedStatement stmt = connection.prepareStatement(
-	                    		"INSERT INTO scs_claims_1 (id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, bans) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-	                   stmt.setInt(1, id);
-	            	   stmt.setString(2, SERVER_UUID.toString());
-	            	   stmt.setString(3, "*");
-	                   stmt.setString(4, claimName);
-	                   stmt.setString(5, description);
-	                   stmt.setString(6, serializeChunks(chunks));
-	                   stmt.setString(7, player.getWorld().getName());
-	                   stmt.setString(8, locationString);
-	                   stmt.setString(9, "");
-	                   stmt.setString(10, instance.getSettings().getDefaultValuesCode("all"));
-	                   stmt.setString(11, "");
-	                   stmt.executeUpdate();
-	                   return true;
-	               } catch (SQLException e) {
-	                   instance.getLogger().severe("Failed to insert admin radius claim into database: " + e.getMessage());
-	                   e.printStackTrace();
-	                   return false;
-	               }
+                return true;
             } catch (Exception e) {
                 instance.getLogger().severe("Failed to create admin radius claim: " + e.getMessage());
                 e.printStackTrace();
@@ -2804,6 +3297,25 @@ public class ClaimMain {
     }
     
     /**
+     * The settings of a claim as the database keeps them: for each role, one character per setting, in the order of
+     * the default values, which is the order the claims are read back in, whatever order the map holds them in.
+     * A setting the map lacks is written with its default value.
+     *
+     * @param permissions The settings, by role
+     * @return The settings string
+     */
+    private String serializePermissions(Map<String, LinkedHashMap<String, Boolean>> permissions) {
+        return instance.getSettings().getDefaultValues().entrySet().stream()
+                .map(role -> {
+                    Map<String, Boolean> values = permissions.getOrDefault(role.getKey(), new LinkedHashMap<>());
+                    return role.getKey() + ":" + role.getValue().entrySet().stream()
+                            .map(setting -> values.getOrDefault(setting.getKey(), setting.getValue()) ? "1" : "0")
+                            .collect(Collectors.joining());
+                })
+                .collect(Collectors.joining(";"));
+    }
+    
+    /**
      * Updates a claim's permissions.
      *
      * @param claim       The claim to update the permissions for
@@ -2813,27 +3325,31 @@ public class ClaimMain {
     public CompletableFuture<Boolean> updatePermsBedrock(Claim claim, Map<String, LinkedHashMap<String, Boolean>> permissionsMap) {
         return CompletableFuture.supplyAsync(() -> {
             try {
-            	// Updates perms
-                claim.setPermissions(new HashMap<>(permissionsMap));
+            	// The form sends only the settings it showed, in its own order. They are merged into the claim's
+            	// settings (the hidden ones keep their value), and the whole is written in the order the claims are
+            	// read back in: written as sent, the settings were shifted after a restart (visitors could fly, not enter).
+            	Map<String, LinkedHashMap<String, Boolean>> merged = new HashMap<>();
+            	claim.getPermissions().forEach((role, perms) -> merged.put(role, new LinkedHashMap<>(perms)));
+            	permissionsMap.forEach((role, perms) -> merged.computeIfAbsent(role, k -> new LinkedHashMap<>()).putAll(perms));
+                claim.setPermissions(merged);
 
                 // Check if permission is Weather, then update weather for players in the chunks
                 // Check if permission is Fly, then update fly for players in the chunks
+                boolean[] weatherFly = {false, false};
                 permissionsMap.forEach((role, perms) -> {
                     perms.forEach((permission, value) -> {
-                        if (permission.equalsIgnoreCase("Weather")) updateWeatherChunk(claim);
-                        if (permission.equalsIgnoreCase("Fly")) updateFlyChunk(claim);
+                        if (permission.equalsIgnoreCase("Weather")) weatherFly[0] = true;
+                        if (permission.equalsIgnoreCase("Fly")) weatherFly[1] = true;
                     });
                 });
+                if (weatherFly[0]) updateWeatherChunk(claim);
+                if (weatherFly[1]) updateFlyChunk(claim);
 
                 // Get the UUID of the owner directly from the claim
                 String uuid = claim.getUUID().toString();
 
                 // Build the perms string
-                String permissionsString = permissionsMap.entrySet().stream()
-                        .map(entry -> entry.getKey() + ":" + entry.getValue().entrySet().stream()
-                                .map(subEntry -> subEntry.getValue() ? "1" : "0")
-                                .collect(Collectors.joining()))
-                        .collect(Collectors.joining(";"));
+                String permissionsString = serializePermissions(merged);
 
                 // Update the database
                 String updateQuery = "UPDATE scs_claims_1 SET permissions = ? WHERE owner_uuid = ? AND claim_name = ?";
@@ -2892,11 +3408,7 @@ public class ClaimMain {
                 String uuid = claim.getUUID().toString();
 
                 // Build the perms string
-                String permissions = claim.getPermissions().entrySet().stream()
-                        .map(entry -> entry.getKey() + ":" + entry.getValue().entrySet().stream()
-                                .map(subEntry -> subEntry.getValue() ? "1" : "0")
-                                .collect(Collectors.joining()))
-                        .collect(Collectors.joining(";"));
+                String permissions = serializePermissions(claim.getPermissions());
 
                 // Update the database
                 String updateQuery = "UPDATE scs_claims_1 SET permissions = ? WHERE owner_uuid = ? AND claim_name = ?";
@@ -2947,11 +3459,7 @@ public class ClaimMain {
 	            });
 	        	
 	        	// Build the perms string
-		        String permissions = perms.entrySet().stream()
-		                .map(entry -> entry.getKey() + ":" + entry.getValue().entrySet().stream()
-		                        .map(subEntry -> subEntry.getValue() ? "1" : "0")
-		                        .collect(Collectors.joining()))
-		                .collect(Collectors.joining(";"));
+		        String permissions = serializePermissions(perms);
 	            
 	            // Update database
 	            try (Connection connection = instance.getDataSource().getConnection()) {
@@ -3421,6 +3929,9 @@ public class ClaimMain {
     public CompletableFuture<Boolean> deleteClaim(Claim claim) {
         return CompletableFuture.supplyAsync(() -> {
             try {
+            	// A claim being bought right now stays: unclaimed meanwhile, the buyer's money would be taken for
+            	// nothing, or the claim deleted under its new owner.
+            	if (salesInProgress.contains(claim)) return false;
             	
 	        	// Get data
             	UUID uuid = claim.getUUID();
@@ -3482,17 +3993,25 @@ public class ClaimMain {
      * @return CompletableFuture<Boolean> indicating success or failure
      */
     public CompletableFuture<Boolean> deleteAllClaims(String owner) {
+    	UUID uuid = owner.equals("*") ? SERVER_UUID : instance.getPlayerMain().getPlayerUUID(owner);
+    	if (uuid == null) return CompletableFuture.completedFuture(false);
+    	return deleteAllClaims(uuid);
+    }
+
+    /**
+     * Method to delete all claims of an owner, found by account.
+     *
+     * @param uuid the UUID of the owner whose claims will be deleted ({@link #SERVER_UUID} for the protected areas)
+     * @return CompletableFuture<Boolean> indicating success or failure
+     */
+    public CompletableFuture<Boolean> deleteAllClaims(UUID uuid) {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 
-	            // Get uuid of the owner and update owner claims count
-            	UUID uuid = owner.equals("*") ? SERVER_UUID : instance.getPlayerMain().getPlayerUUID(owner);
-	            if(!owner.equals("*")) {
-	            	Player player = Bukkit.getPlayer(owner);
-		            if (player != null && player.isOnline()) {
-			            CPlayer cPlayer = instance.getPlayerMain().getCPlayer(player.getUniqueId());
-			            cPlayer.setClaimsCount(0);
-		            }
+	            // Update owner claims count
+	            if(!uuid.equals(SERVER_UUID)) {
+		            CPlayer cPlayer = instance.getPlayerMain().getCPlayer(uuid);
+		            if (cPlayer != null) cPlayer.setClaimsCount(0);
 	            }
 
                 // Delete all claims of target player, and remove him from data
@@ -3782,104 +4301,175 @@ public class ClaimMain {
     }
 
     /**
-     * Method when a claim is sold.
+     * A player buys a claim that is for sale. The money comes first, on the buyer's own thread, the economy's answer
+     * checked. Then the claim changes hands in the database only if the seller still owns it and it is still for
+     * sale (exactly one row), else the buyer gets the money back. The seller is paid last, by account. One purchase
+     * at a time per claim: a second buyer in the same moment is told it is not for sale.
      *
-     * @param player player buying the claim
-     * @param chunk the chunk representing the claim
+     * @param player the buyer
+     * @param claim the claim
+     * @param onBought what to do on the buyer's thread once the claim is theirs (may be null)
      */
-    public CompletableFuture<Boolean> sellChunk(Player player, Claim claim) {
-        return CompletableFuture.supplyAsync(() -> {
-            try {
-	        	// Get data
-            	String playerName = player.getName();
-            	UUID playerId = player.getUniqueId();
-	        	String old_name = claim.getName();
-	            String owner = claim.getOwner();
-	            double price = claim.getPrice();
-	            
-	            // Money transfer
-	            if(!owner.equalsIgnoreCase("*")) {
-	            	instance.getVault().addPlayerBalance(owner, price);
-	            }
-	            instance.getVault().removePlayerBalance(playerName, price);
-	
-	            // Set uuid of the old owner, and update their claims count
-	            UUID uuid = claim.getUUID();
-	            if(!owner.equals("*")) {
-		            Player ownerP = Bukkit.getPlayer(owner);
-		            if (ownerP != null && ownerP.isOnline()) {
-		                CPlayer cOwner = instance.getPlayerMain().getCPlayer(uuid);
-		                cOwner.setClaimsCount(cOwner.getClaimsCount() - 1);
-		            }
-	            }
-	            
-	            // Delete old owner claim
-	            playerClaims.get(uuid).remove(claim);
-	            if (playerClaims.get(uuid).isEmpty()) playerClaims.remove(uuid);
-	            
-	            // Set uuid of the new owner and update their claims count
-		        CPlayer cTarget = instance.getPlayerMain().getCPlayer(playerId);
-		        cTarget.setClaimsCount(cTarget.getClaimsCount() + 1);
-	            
-	            // Set the new owner to him
-	            claim.setOwner(playerName);
-	            
-	            // Set the new name of the bought claim
-	            int id = findFreeId(playerId);
-	            String new_name = "claim-" + String.valueOf(id);
-	            claim.setName(new_name);
-	            claim.setId(id);
-	            claim.setUUID(playerId);
-	            
-	            // Add the new owner to members if not member, and remove the old owner
-	            CustomSet<UUID> members = new CustomSet<>(claim.getMembers());
-	            if (!members.contains(playerId)) {
-	                members.add(playerId);
-	            }
-	            members.remove(uuid);
-	            claim.setMembers(members);
-	            String members_string = getMemberString(claim);
-	            
-	            // Delete the sale and set the price to 0.0
-	            claim.setSale(false);
-	            claim.setPrice(0);
-	            
-	            // Add the claim to the new owner
-	            playerClaims.computeIfAbsent(playerId, k -> new CustomSet<>()).add(claim);
-	            
-	            // Update the bossbars, and maps
-	        	Set<Chunk> chunks = claim.getChunks();
-	            instance.executeSync(() -> instance.getBossBars().activateBossBar(chunks));
-	            getMapAutoForChunks(chunks);
-	        	if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().updateName(claim);
-	        	if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().updateName(claim);
-	        	if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().updateName(claim);
-	            
-	        	// Update database
-	            try (Connection connection = instance.getDataSource().getConnection()) {
-	                String updateQuery = "UPDATE scs_claims_1 SET id_claim = ?, owner_uuid = ?, owner_name = ?, members = ?, claim_name = ?, for_sale = false, sale_price = 0 WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-	                	preparedStatement.setInt(1, id);
-	                    preparedStatement.setString(2, playerId.toString());
-	                    preparedStatement.setString(3, playerName);
-	                    preparedStatement.setString(4, members_string);
-	                    preparedStatement.setString(5, new_name);
-	                    preparedStatement.setString(6, uuid.toString());
-	                    preparedStatement.setString(7, old_name);
-	                    preparedStatement.executeUpdate();
-	                }
-	                return true;
-	            } catch (SQLException e) {
-	                instance.getLogger().severe("Failed to sell chunk in database: " + e.getMessage());
-	                e.printStackTrace();
-	                return false;
-	            }
-            } catch (Exception e) {
-                instance.getLogger().severe("Failed to sell chunk: " + e.getMessage());
-                e.printStackTrace();
-                return false;
-            }
-        });
+    public void buyClaim(Player player, Claim claim, Runnable onBought) {
+    	if (!salesInProgress.add(claim)) {
+    		player.sendMessage(instance.getLanguage().getMessage("claim-is-not-in-sale"));
+    		return;
+    	}
+    	UUID sellerId = claim.getUUID();
+    	String sellerName = claim.getOwner();
+    	String oldName = claim.getName();
+    	int oldId = claim.getId();
+    	long price = claim.getPrice();
+    	UUID buyerId = player.getUniqueId();
+    	String buyerName = player.getName();
+    	instance.executeEntitySync(player, () -> {
+    		// Still the same sale: the seller may have taken it off, changed its price, given, sold or unclaimed it.
+    		if (!claim.getSale() || claim.getPrice() != price || !sellerId.equals(claim.getUUID())
+    				|| !playerClaims.getOrDefault(sellerId, new CustomSet<>()).contains(claim)) {
+    			salesInProgress.remove(claim);
+    			player.sendMessage(instance.getLanguage().getMessage("claim-is-not-in-sale"));
+    			return;
+    		}
+    		boolean taken;
+    		try {
+    			taken = instance.getVault().withdraw(player, price);
+    		} catch (Throwable t) {
+    			instance.getLogger().severe("The economy failed to take " + price + " from " + buyerName + ": " + t.getMessage());
+    			taken = false;
+    		}
+    		if (!taken) {
+    			salesInProgress.remove(claim);
+    			player.sendMessage(instance.getLanguage().getMessage("buy-but-not-enough-money"));
+    			return;
+    		}
+    		CompletableFuture.supplyAsync(() -> transferSoldClaim(claim, buyerId, buyerName, sellerId, oldName, oldId))
+    			.whenComplete((done, ex) -> {
+    				try {
+    					String formattedPrice = getPrice(price);
+    					if (ex != null || !Boolean.TRUE.equals(done)) {
+    						// Not handed over (sold or unclaimed meanwhile, or the database failed): the money goes back.
+    						if (ex != null) instance.getLogger().severe("Failed to sell claim '" + oldName + "': " + ex.getMessage());
+    						refund(buyerId, buyerName, price, "The purchase of claim '" + oldName + "' of " + sellerName);
+    						instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("buy-claim-refunded")
+    								.replace("%price%", formattedPrice).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol"))));
+    						return;
+    					}
+    					// The seller last, once the claim is the buyer's, by account (a name can be someone else's by now).
+    					if (!SERVER_UUID.equals(sellerId)) {
+    						instance.executeSync(() -> {
+    							boolean paid;
+    							try {
+    								paid = instance.getVault().deposit(Bukkit.getOfflinePlayer(sellerId), price);
+    							} catch (Throwable t) {
+    								paid = false;
+    							}
+    							if (!paid) {
+    								instance.getLogger().severe("The sale of claim '" + oldName + "' could not pay its seller " + sellerName + " (" + sellerId + ") " + price + ": the economy refused the deposit.");
+    							}
+    						});
+    					}
+    					instance.executeEntitySync(player, () -> {
+    						player.sendMessage(instance.getLanguage().getMessage("buy-claim-success").replace("%name%", oldName).replace("%price%", formattedPrice).replace("%owner%", sellerName.equalsIgnoreCase("*") ? "protected areas" : sellerName).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol")));
+    						if (onBought != null) onBought.run();
+    					});
+    					if (!SERVER_UUID.equals(sellerId)) {
+    						Player target = Bukkit.getPlayer(sellerId);
+    						if (target != null && target.isOnline()) {
+    							instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("claim-was-sold").replace("%name%", oldName).replace("%buyer%", buyerName).replace("%price%", formattedPrice).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol"))));
+    						}
+    					}
+    				} finally {
+    					salesInProgress.remove(claim);
+    				}
+    			});
+    	}, () -> salesInProgress.remove(claim));
+    }
+    
+    /**
+     * Hands a sold claim over to its buyer: in the database first, and only if the row still belongs to the seller
+     * and is still for sale (exactly one row, rolled back otherwise); then in memory.
+     *
+     * @return true if the claim changed hands
+     */
+    private boolean transferSoldClaim(Claim claim, UUID buyerId, String buyerName, UUID sellerId, String oldName, int oldId) {
+    	Set<Chunk> chunks;
+    	synchronized (claimWriteLock) {
+    		// Set the new name of the bought claim
+    		int id = findFreeId(buyerId);
+    		String new_name = "claim-" + String.valueOf(id);
+    		
+    		// Add the new owner to members if not member, and remove the old owner
+    		CustomSet<UUID> members = new CustomSet<>(claim.getMembers());
+    		members.add(buyerId);
+    		members.remove(sellerId);
+    		String members_string = members.stream().map(UUID::toString).collect(Collectors.joining(";"));
+    		
+    		// Update database
+    		try (Connection connection = instance.getDataSource().getConnection()) {
+    			connection.setAutoCommit(false);
+    			try (PreparedStatement preparedStatement = connection.prepareStatement(
+    					"UPDATE scs_claims_1 SET id_claim = ?, owner_uuid = ?, owner_name = ?, members = ?, claim_name = ?, for_sale = 0, sale_price = 0 WHERE owner_uuid = ? AND id_claim = ? AND claim_name = ? AND for_sale <> 0")) {
+    				preparedStatement.setInt(1, id);
+    				preparedStatement.setString(2, buyerId.toString());
+    				preparedStatement.setString(3, buyerName);
+    				preparedStatement.setString(4, members_string);
+    				preparedStatement.setString(5, new_name);
+    				preparedStatement.setString(6, sellerId.toString());
+    				preparedStatement.setInt(7, oldId);
+    				preparedStatement.setString(8, oldName);
+    				int rows = preparedStatement.executeUpdate();
+    				if (rows != 1) {
+    					connection.rollback();
+    					if (rows > 1) instance.getLogger().severe("The sale of claim '" + oldName + "' of " + sellerId + " found " + rows + " rows: nothing was changed.");
+    					return false;
+    				}
+    				connection.commit();
+    			} catch (SQLException e) {
+    				connection.rollback();
+    				throw e;
+    			} finally {
+    				connection.setAutoCommit(true);
+    			}
+    		} catch (SQLException e) {
+    			instance.getLogger().severe("Failed to sell claim in database: " + e.getMessage());
+    			e.printStackTrace();
+    			return false;
+    		}
+    		
+    		// Delete old owner claim
+    		CustomSet<Claim> sellerClaims = playerClaims.get(sellerId);
+    		if (sellerClaims != null) {
+    			sellerClaims.remove(claim);
+    			if (sellerClaims.isEmpty()) playerClaims.remove(sellerId);
+    		}
+    		
+    		// The claim is the buyer's now, no longer for sale
+    		claim.setOwner(buyerName);
+    		claim.setName(new_name);
+    		claim.setId(id);
+    		claim.setUUID(buyerId);
+    		claim.setMembers(members);
+    		claim.setSale(false);
+    		claim.setPrice(0);
+    		playerClaims.computeIfAbsent(buyerId, k -> new CustomSet<>()).add(claim);
+    		chunks = claim.getChunks();
+    	}
+    	
+    	// Update the claims count of both sides
+    	if (!SERVER_UUID.equals(sellerId)) {
+    		CPlayer cOwner = instance.getPlayerMain().getCPlayer(sellerId);
+    		if (cOwner != null) cOwner.setClaimsCount(cOwner.getClaimsCount() - 1);
+    	}
+    	CPlayer cTarget = instance.getPlayerMain().getCPlayer(buyerId);
+    	if (cTarget != null) cTarget.setClaimsCount(cTarget.getClaimsCount() + 1);
+    	
+    	// Update the bossbars, and maps
+    	instance.executeSync(() -> instance.getBossBars().activateBossBar(chunks));
+    	getMapAutoForChunks(chunks);
+    	if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().updateName(claim);
+    	if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().updateName(claim);
+    	if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().updateName(claim);
+    	return true;
     }
 
     /**
@@ -3893,86 +4483,83 @@ public class ClaimMain {
     public CompletableFuture<Boolean> setOwner(String playerName, Claim claim) {
         return CompletableFuture.supplyAsync(() -> {
             try {
-	        	// Get data
-	        	String old_name = claim.getName();
-	            String owner = claim.getOwner();
-	            
-	            // Set uuid of the old owner, and update their claims count if online
-	            UUID uuid = claim.getUUID();
-	            if(!owner.equals("*")) {
-		            Player ownerP = Bukkit.getPlayer(owner);
-		            if (ownerP != null && ownerP.isOnline()) {
-		                CPlayer cOwner = instance.getPlayerMain().getCPlayer(uuid);
-		                cOwner.setClaimsCount(cOwner.getClaimsCount() - 1);
-		            }
-	            } else {
-	            	uuid = SERVER_UUID;
-	            }
-	            
-	            // Delete old owner claim
-	            playerClaims.get(uuid).remove(claim);
-	            if (playerClaims.get(uuid).isEmpty()) playerClaims.remove(uuid);
-	            
-	            // Update the claims count of new owner if online, and set the new owner to him
 	            UUID uuidNewOwner = instance.getPlayerMain().getPlayerUUID(playerName);
+	            if (uuidNewOwner == null) return false;
 	            String uuid_new_owner = uuidNewOwner.toString();
-	            Player player = Bukkit.getPlayer(playerName);
-	            if (player != null && player.isOnline()) {
-	                CPlayer cTarget = instance.getPlayerMain().getCPlayer(uuidNewOwner);
-	                cTarget.setClaimsCount(cTarget.getClaimsCount() + 1);
+	            UUID uuid;
+	            Set<Chunk> chunks;
+	            synchronized (claimWriteLock) {
+		        	// Get data
+		        	String old_name = claim.getName();
+		            String owner = claim.getOwner();
+		            uuid = owner.equals("*") ? SERVER_UUID : claim.getUUID();
+		            
+		            // Set the new name of the claim
+		            int id = findFreeId(uuidNewOwner);
+		            String new_name = "claim-" + String.valueOf(id);
+		            
+		            // Add the new owner to members if not member, and remove the old owner
+		            CustomSet<UUID> members = new CustomSet<>(claim.getMembers());
+		            members.add(uuidNewOwner);
+		            members.remove(uuid);
+		            String members_string = members.stream().map(UUID::toString).collect(Collectors.joining(";"));
+		            
+		            // Update database, first: a claim whose row is gone (sold or unclaimed meanwhile) is left as it is
+		            try (Connection connection = instance.getDataSource().getConnection()) {
+		                String updateQuery = "UPDATE scs_claims_1 SET id_claim = ?, owner_uuid = ?, owner_name = ?, members = ?, claim_name = ?, for_sale = false, sale_price = 0 WHERE owner_uuid = ? AND claim_name = ?";
+		                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
+		                	preparedStatement.setInt(1, id);
+		                    preparedStatement.setString(2, uuid_new_owner);
+		                    preparedStatement.setString(3, playerName);
+		                    preparedStatement.setString(4, members_string);
+		                    preparedStatement.setString(5, new_name);
+		                    preparedStatement.setString(6, uuid.toString());
+		                    preparedStatement.setString(7, old_name);
+		                    if (preparedStatement.executeUpdate() == 0) return false;
+		                }
+		            } catch (SQLException e) {
+		                instance.getLogger().severe("Failed to set claim owner in database: " + e.getMessage());
+		                e.printStackTrace();
+		                return false;
+		            }
+		            
+		            // Delete old owner claim
+		            CustomSet<Claim> oldClaims = playerClaims.get(uuid);
+		            if (oldClaims != null) {
+		            	oldClaims.remove(claim);
+		            	if (oldClaims.isEmpty()) playerClaims.remove(uuid);
+		            }
+		            
+		            // Set the new owner to him, with the new name, id and uuid
+		            claim.setOwner(playerName);
+		            claim.setName(new_name);
+		            claim.setId(id);
+		            claim.setUUID(uuidNewOwner);
+		            claim.setMembers(members);
+		            // The database closed the sale: so does the claim (it could be bought at the old price until a restart).
+		            claim.setSale(false);
+		            claim.setPrice(0);
+		            
+		            // Add the claim to the new owner
+		            playerClaims.computeIfAbsent(uuidNewOwner, k -> new CustomSet<>()).add(claim);
+		            chunks = claim.getChunks();
 	            }
 	            
-	            // Set the new owner to him
-	            claim.setOwner(playerName);
-	            
-	            // Set the new name of the bought claim
-	            int id = findFreeId(uuidNewOwner);
-	            String new_name = "claim-" + String.valueOf(id);
-	            claim.setName(new_name);
-
-	            // Set new id and uuid
-	            claim.setId(id);
-	            claim.setUUID(uuidNewOwner);
-	            
-	            // Add the new owner to members if not member, and remove the old owner
-	            CustomSet<UUID> members = new CustomSet<>(claim.getMembers());
-	            if (!members.contains(uuidNewOwner)) {
-	                members.add(uuidNewOwner);
+	            // Update the claims count of the old owner and the new one, if online
+	            if (!uuid.equals(SERVER_UUID)) {
+	            	CPlayer cOwner = instance.getPlayerMain().getCPlayer(uuid);
+	            	if (cOwner != null) cOwner.setClaimsCount(cOwner.getClaimsCount() - 1);
 	            }
-	            members.remove(uuid);
-	            claim.setMembers(members);
-	            String members_string = getMemberString(claim);
-	            
-	            // Add the claim to the new owner
-	            playerClaims.computeIfAbsent(uuidNewOwner, k -> new CustomSet<>()).add(claim);
+	            CPlayer cTarget = instance.getPlayerMain().getCPlayer(uuidNewOwner);
+	            if (cTarget != null) cTarget.setClaimsCount(cTarget.getClaimsCount() + 1);
 	            
 	            // Update the bossbars, and maps
-	        	Set<Chunk> chunks = claim.getChunks();
 	        	instance.executeSync(() -> instance.getBossBars().activateBossBar(chunks));
 	        	getMapAutoForChunks(chunks);
 	        	if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().updateName(claim);
 	        	if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().updateName(claim);
 	        	if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().updateName(claim);
-	            
-	            // Updata database
-	            try (Connection connection = instance.getDataSource().getConnection()) {
-	                String updateQuery = "UPDATE scs_claims_1 SET id_claim = ?, owner_uuid = ?, owner_name = ?, members = ?, claim_name = ?, for_sale = false, sale_price = 0 WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-	                	preparedStatement.setInt(1, id);
-	                    preparedStatement.setString(2, uuid_new_owner);
-	                    preparedStatement.setString(3, playerName);
-	                    preparedStatement.setString(4, members_string);
-	                    preparedStatement.setString(5, new_name);
-	                    preparedStatement.setString(6, uuid.toString());
-	                    preparedStatement.setString(7, old_name);
-	                    preparedStatement.executeUpdate();
-	                }
-	                return true;
-	            } catch (SQLException e) {
-	                instance.getLogger().severe("Failed to set claim owner in database: " + e.getMessage());
-	                e.printStackTrace();
-	                return false;
-	            }
+	        	return true;
             } catch (Exception e) {
                 instance.getLogger().severe("Failed to set claim owner: " + e.getMessage());
                 e.printStackTrace();
@@ -3991,6 +4578,8 @@ public class ClaimMain {
      */
     public CompletableFuture<Boolean> setOwner(String newOwner, CustomSet<Claim> claims, String oldOwner) {
         return CompletableFuture.supplyAsync(() -> {
+          // The new numbers and names are taken while no other claim is made or changes hands.
+          synchronized (claimWriteLock) {
             try {
 	            
 	            // Set uuid of the old owner, and update their claims count if online
@@ -4039,6 +4628,10 @@ public class ClaimMain {
 	        	            String new_name = "claim-" + String.valueOf(id);
 	        	            claim.setName(new_name);
 	        	            
+	        	            // The database closes the sale: so does the claim (it could be bought at the old price until a restart).
+	        	            claim.setSale(false);
+	        	            claim.setPrice(0);
+	        	            
 	        	            // Add the new owner to members if not member, and remove the old owner
 	        	            CustomSet<UUID> members = new CustomSet<>(claim.getMembers());
 	        	            if (!members.contains(uuidNewOwner)) {
@@ -4086,6 +4679,7 @@ public class ClaimMain {
                 e.printStackTrace();
                 return false;
             }
+          }
         });
     }
 
@@ -4097,109 +4691,58 @@ public class ClaimMain {
      * @return true if the merge process was initiated successfully
      */
     public CompletableFuture<Boolean> removeClaimChunk(Claim claim, String chunk_default){
-        return CompletableFuture.supplyAsync(() -> {
-            try {
-            	String[] parts = chunk_default.split(";");
-            	World world = Bukkit.getWorld(parts[0]);
-            	if(world == null) return false;
-            	int X_;
-            	int Z_;
-            	try {
-            		X_ = Integer.parseInt(parts[1]);
-            	} catch (NumberFormatException e) {
-            		return false;
-            	}
-            	try {
-            		Z_ = Integer.parseInt(parts[2]);
-            	} catch (NumberFormatException e) {
-            		return false;
-            	}
-            	if(instance.isFolia()) {
-            		CompletableFuture<Boolean> future = world.getChunkAtAsync(X_, Z_).thenApply(chunk -> {
-            			
-            			// Remove chunk
-            			Set<Chunk> chunks = new CustomSet<>(claim.getChunks());
-            			if(!chunks.contains(chunk)) return false;
-                    	chunks.remove(chunk);
-                    	claim.setChunks(chunks);
-                    	listClaims.remove(chunk);
-                    	
-                    	// Remove bossbar and maps
-                        if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().deleteMarker(Set.of(chunk));
-                        if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().deleteMarker(Set.of(chunk));
-                        if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().deleteMarker(Set.of(chunk));
-                    	instance.executeSync(() -> instance.getBossBars().deactivateBossBar(Set.of(chunk)));
-                        updateWeatherChunk(claim);
-                        updateFlyChunk(claim);
-                        getMapAutoForChunks(chunks);
-        	            
-        	            // Serialize chunks
-        	            String chunksData = serializeChunks(chunks);
-        	            
-        	            // Get uuid of the owner
-        	            UUID uuid = claim.getUUID();
-        	            
-        	            // Update database
-        	            try (Connection connection = instance.getDataSource().getConnection()) {
-        	                String updateQuery = "UPDATE scs_claims_1 SET chunks = ? WHERE owner_uuid = ? AND claim_name = ?";
-        	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-        	                    preparedStatement.setString(1, chunksData);
-        	                    preparedStatement.setString(2, uuid.toString());
-        	                    preparedStatement.setString(3, claim.getName());
-        	                    preparedStatement.executeUpdate();
-        	                }
-        	                return true;
-        	            } catch (SQLException e) {
-        	                instance.getLogger().severe("Failed to remove claim chunk (async) in database: " + e.getMessage());
-        	                e.printStackTrace();
-        	                return false;
-        	            }
-            		});
-            		return future.join();
-            	} else {
-            		Chunk chunk = world.getChunkAt(X_, Z_);
-            		// Remove chunk
-            		Set<Chunk> chunks = new CustomSet<>(claim.getChunks());
-                	chunks.remove(chunk);
-                	claim.setChunks(chunks);
-                	listClaims.remove(chunk);
-                	
-                	// Remove bossbar and maps
-                    if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().deleteMarker(Set.of(chunk));
-                    if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().deleteMarker(Set.of(chunk));
-                    if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().deleteMarker(Set.of(chunk));
-                	instance.executeSync(() -> instance.getBossBars().deactivateBossBar(Set.of(chunk)));
-                    updateWeatherChunk(claim);
-                    updateFlyChunk(claim);
-    	            
-    	            // Serialize chunks
-    	            String chunksData = serializeChunks(chunks);
-    	            
-    	            // Get uuid of the owner
-    	            UUID uuid = claim.getUUID();
-    	            
-    	            // Update database
-    	            try (Connection connection = instance.getDataSource().getConnection()) {
-    	                String updateQuery = "UPDATE scs_claims_1 SET chunks = ? WHERE owner_uuid = ? AND claim_name = ?";
-    	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-    	                    preparedStatement.setString(1, chunksData);
-    	                    preparedStatement.setString(2, uuid.toString());
-    	                    preparedStatement.setString(3, claim.getName());
-    	                    preparedStatement.executeUpdate();
-    	                }
-    	                return true;
-    	            } catch (SQLException e) {
-    	                instance.getLogger().severe("Failed to remove claim chunk in database: " + e.getMessage());
-    	                e.printStackTrace();
-    	                return false;
-    	            }
-            	}
-            } catch (Exception e) {
-                instance.getLogger().severe("Failed to remove claim chunk: " + e.getMessage());
-                e.printStackTrace();
-                return false;
-            }
-        });
+    	// The claim's own chunk with these coordinates: nothing is loaded (a chunk far away used to be, or generated),
+    	// and coordinates that are not the claim's (a stale chunks menu) are refused instead of freeing someone's chunk.
+    	String[] parts = chunk_default.split(";");
+    	if (parts.length != 3) return CompletableFuture.completedFuture(false);
+    	int X_;
+    	int Z_;
+    	try {
+    		X_ = Integer.parseInt(parts[1]);
+    		Z_ = Integer.parseInt(parts[2]);
+    	} catch (NumberFormatException e) {
+    		return CompletableFuture.completedFuture(false);
+    	}
+    	Chunk chunk = findClaimChunk(claim, parts[0], X_, Z_);
+    	if (chunk == null) return CompletableFuture.completedFuture(false);
+    	return removeClaimChunk(claim, chunk);
+    }
+    
+    /**
+     * The claim's own chunk at these coordinates.
+     *
+     * @param claim The claim
+     * @param worldName The world name
+     * @param x The chunk X coordinate
+     * @param z The chunk Z coordinate
+     * @return the chunk as the claim holds it, or null if the claim has none there
+     */
+    public Chunk findClaimChunk(Claim claim, String worldName, int x, int z) {
+    	for (Chunk c : new ArrayList<>(claim.getChunks())) {
+    		if (c.getX() == x && c.getZ() == z && c.getWorld().getName().equals(worldName)) return c;
+    	}
+    	return null;
+    }
+    
+    /**
+     * Writes a claim's chunks to the database.
+     *
+     * @param claim The claim
+     * @param chunks Its chunks
+     * @return true only if the claim's row was there to take them
+     */
+    private boolean writeChunks(Claim claim, Set<Chunk> chunks) {
+        try (Connection connection = instance.getDataSource().getConnection();
+             PreparedStatement preparedStatement = connection.prepareStatement("UPDATE scs_claims_1 SET chunks = ? WHERE owner_uuid = ? AND claim_name = ?")) {
+            preparedStatement.setString(1, serializeChunks(chunks));
+            preparedStatement.setString(2, claim.getUUID().toString());
+            preparedStatement.setString(3, claim.getName());
+            return preparedStatement.executeUpdate() > 0;
+        } catch (SQLException e) {
+            instance.getLogger().severe("Failed to update the chunks of claim '" + claim.getName() + "' in database: " + e.getMessage());
+            e.printStackTrace();
+            return false;
+        }
     }
 
     /**
@@ -4212,42 +4755,32 @@ public class ClaimMain {
     public CompletableFuture<Boolean> removeClaimChunk(Claim claim, Chunk chunk){
         return CompletableFuture.supplyAsync(() -> {
             try {
-        		// Remove chunk
-        		Set<Chunk> chunks = new CustomSet<>(claim.getChunks());
-            	chunks.remove(chunk);
-            	claim.setChunks(chunks);
-            	listClaims.remove(chunk);
+            	Chunk own;
+            	Set<Chunk> chunks;
+            	synchronized (claimWriteLock) {
+            		// Only a chunk this claim holds, and only while it holds it: a stale caller never frees a chunk
+            		// that belongs to another claim now.
+            		own = findClaimChunk(claim, chunk.getWorld().getName(), chunk.getX(), chunk.getZ());
+            		if (own == null || listClaims.get(own) != claim) return false;
+            		chunks = new CustomSet<>(claim.getChunks());
+            		chunks.remove(own);
+            		if (chunks.isEmpty()) return false;
+            		
+            		// The database first: a removal that could not be written is not shown as done.
+            		if (!writeChunks(claim, chunks)) return false;
+            		claim.setChunks(chunks);
+            		listClaims.removeIfClaim(own, claim);
+            	}
             	
             	// Remove bossbar and maps
-                if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().deleteMarker(Set.of(chunk));
-                if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().deleteMarker(Set.of(chunk));
-                if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().deleteMarker(Set.of(chunk));
-            	instance.executeSync(() -> instance.getBossBars().deactivateBossBar(Set.of(chunk)));
+                if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().deleteMarker(Set.of(own));
+                if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().deleteMarker(Set.of(own));
+                if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().deleteMarker(Set.of(own));
+            	instance.executeSync(() -> instance.getBossBars().deactivateBossBar(Set.of(own)));
                 updateWeatherChunk(claim);
                 updateFlyChunk(claim);
                 getMapAutoForChunks(chunks);
-	            
-	            // Serialize chunks
-	            String chunksData = serializeChunks(chunks);
-	            
-	            // Get uuid of the owner
-	            UUID uuid = claim.getUUID();
-	            
-	            // Update database
-	            try (Connection connection = instance.getDataSource().getConnection()) {
-	                String updateQuery = "UPDATE scs_claims_1 SET chunks = ? WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-	                    preparedStatement.setString(1, chunksData);
-	                    preparedStatement.setString(2, uuid.toString());
-	                    preparedStatement.setString(3, claim.getName());
-	                    preparedStatement.executeUpdate();
-	                }
-	                return true;
-	            } catch (SQLException e) {
-	                instance.getLogger().severe("Failed to remove chunk from claim in database: " + e.getMessage());
-	                e.printStackTrace();
-	                return false;
-	            }
+                return true;
             } catch (Exception e) {
                 instance.getLogger().severe("Failed to remove chunk from claim: " + e.getMessage());
                 e.printStackTrace();
@@ -4266,49 +4799,48 @@ public class ClaimMain {
     public CompletableFuture<Boolean> addClaimChunk(Claim claim, Chunk chunk){
         return CompletableFuture.supplyAsync(() -> {
             try {
-    			// Add chunk
-            	Set<Chunk> chunks = new CustomSet<>(claim.getChunks());
-            	if(chunks.contains(chunk)) return false;
-            	chunks.add(chunk);
-            	claim.setChunks(chunks);
-            	listClaims.put(chunk,claim);
+            	Chunk stored = toStored(chunk);
+            	Set<Chunk> chunks;
+            	synchronized (claimWriteLock) {
+            		// Checked again where it is written: of two players taking this chunk at once, the second is
+            		// refused here (and given back what they paid by the caller) instead of overwriting the first.
+            		if (listClaims.containsKey(stored)) return false;
+	            	chunks = new CustomSet<>(claim.getChunks());
+	            	if(!chunks.add(stored)) return false;
+	            	
+	            	// The database first: a chunk that could not be written is never shown as claimed.
+	            	if (!writeChunks(claim, chunks)) return false;
+	            	claim.setChunks(chunks);
+	            	listClaims.put(stored,claim);
+            	}
             	
             	// Add bossbar and maps
                 if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().createClaimZone(claim);
                 if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().createClaimZone(claim);
                 if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().createClaimZone(claim);
-            	instance.executeSync(() -> instance.getBossBars().activateBossBar(Set.of(chunk)));
+                keepChunksLoaded(Set.of(stored));
+            	instance.executeSync(() -> instance.getBossBars().activateBossBar(Set.of(stored)));
                 updateWeatherChunk(claim);
                 updateFlyChunk(claim);
                 getMapAutoForChunks(chunks);
-            	
-                // Serialize chunks
-	            String chunksData = serializeChunks(chunks);
-	            
-	            // Get uuid of the owner
-	            UUID uuid = claim.getUUID();
-	            
-	            // Update database
-	            try (Connection connection = instance.getDataSource().getConnection()) {
-	                String updateQuery = "UPDATE scs_claims_1 SET chunks = ? WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-	                    preparedStatement.setString(1, chunksData);
-	                    preparedStatement.setString(2, uuid.toString());
-	                    preparedStatement.setString(3, claim.getName());
-	                    preparedStatement.executeUpdate();
-	                }
-	                return true;
-	            } catch (SQLException e) {
-	                instance.getLogger().severe("Failed to add chunk to claim in database: " + e.getMessage());
-	                e.printStackTrace();
-	                return false;
-	            }
+                return true;
             } catch (Exception e) {
                 instance.getLogger().severe("Failed to add chunk to claim: " + e.getMessage());
                 e.printStackTrace();
                 return false;
             }
         });
+    }
+    
+    /**
+     * The chunk to keep in a claim: a lookup-only chunk ({@code SafeChunk}) is never stored, the real chunk at its
+     * coordinates is (without loading it).
+     *
+     * @param chunk The chunk
+     * @return a chunk that can be stored
+     */
+    private static Chunk toStored(Chunk chunk) {
+    	return chunk instanceof SafeChunk ? chunkAt(chunk.getWorld(), chunk.getX(), chunk.getZ()) : chunk;
     }
 
     /**
@@ -4737,13 +5269,46 @@ public class ClaimMain {
      * @return true if there are no conflicting claims within the specified radius, false otherwise.
      */
     public boolean isAreaClaimFreeSync(Chunk centerChunk, int distance, String playerName) {
-        if (distance == 0) {
+        return isAreaClaimFreeSync(centerChunk, distance, claim -> claim.getOwner().equals(playerName));
+    }
+
+    /**
+     * Checks if there are no claims of another owner within a radius around a chunk (the owner by account).
+     *
+     * @param centerChunk The central chunk from which to check.
+     * @param distance    The radius, in chunks, within which to check for claims.
+     * @param ownerId     The UUID of the player whose claims do not count.
+     * @return true if there are no conflicting claims within the specified radius, false otherwise.
+     */
+    public boolean isAreaClaimFreeSync(Chunk centerChunk, int distance, UUID ownerId) {
+        return isAreaClaimFreeSync(centerChunk, distance, claim -> claim.getUUID().equals(ownerId));
+    }
+
+    /**
+     * Checks if there are no claims within a radius around a chunk, but the ones {@code own} accepts.
+     */
+    private boolean isAreaClaimFreeSync(Chunk centerChunk, int distance, java.util.function.Predicate<Claim> own) {
+        if (distance <= 0) {
             return true;
         }
 
         World world = centerChunk.getWorld();
+        String worldName = world.getName();
         int centerX = centerChunk.getX();
         int centerZ = centerChunk.getZ();
+
+        // The square by coordinates when it is smaller than the list of claimed chunks: this runs on tick threads
+        // (auto-claim), where reading every claimed chunk of the server for each chunk walked into is too much.
+        long side = 2L * distance + 1;
+        if (side * side <= listClaims.size()) {
+            for (int x = centerX - distance; x <= centerX + distance; x++) {
+                for (int z = centerZ - distance; z <= centerZ + distance; z++) {
+                    Claim claim = listClaims.getByCoords(worldName, x, z);
+                    if (claim != null && !own.test(claim)) return false;
+                }
+            }
+            return true;
+        }
 
         for (Map.Entry<Chunk, Claim> entry : listClaims.entrySet()) {
             Chunk chunk = entry.getKey();
@@ -4755,13 +5320,33 @@ public class ClaimMain {
                 int deltaX = Math.abs(chunkX - centerX);
                 int deltaZ = Math.abs(chunkZ - centerZ);
 
-                if (deltaX <= distance && deltaZ <= distance && !claim.getOwner().equals(playerName)) {
+                if (deltaX <= distance && deltaZ <= distance && !own.test(claim)) {
                     return false;
                 }
             }
         }
 
         return true;
+    }
+
+    /**
+     * Checks that no claim of a third owner is within a radius of any chunk of a claim about to change hands: the
+     * claim itself and the new owner's claims do not count.
+     *
+     * @param target   The claim.
+     * @param distance The radius, in chunks.
+     * @param ownerId  The UUID of the new owner.
+     * @return A CompletableFuture that resolves to true if there are no conflicting claims, false otherwise.
+     */
+    public CompletableFuture<Boolean> isAreaClaimFreeAround(Claim target, int distance, UUID ownerId) {
+        if (distance <= 0) return CompletableFuture.completedFuture(true);
+        Set<Chunk> chunks = new HashSet<>(target.getChunks());
+        return CompletableFuture.supplyAsync(() -> {
+            for (Chunk chunk : chunks) {
+                if (!isAreaClaimFreeSync(chunk, distance, claim -> claim == target || claim.getUUID().equals(ownerId))) return false;
+            }
+            return true;
+        });
     }
 
     /**
@@ -4775,6 +5360,18 @@ public class ClaimMain {
      */
     public CompletableFuture<Boolean> isAreaClaimFree(Chunk centerChunk, int distance, String playerName) {
         return CompletableFuture.supplyAsync(() -> isAreaClaimFreeSync(centerChunk, distance, playerName));
+    }
+
+    /**
+     * Asynchronously checks if there are no claims of another owner within a radius around a chunk (by account).
+     *
+     * @param centerChunk The central chunk from which to check.
+     * @param distance    The radius, in chunks, within which to check for claims.
+     * @param ownerId     The UUID of the player whose claims do not count.
+     * @return A CompletableFuture that resolves to true if there are no conflicting claims, false otherwise.
+     */
+    public CompletableFuture<Boolean> isAreaClaimFree(Chunk centerChunk, int distance, UUID ownerId) {
+        return CompletableFuture.supplyAsync(() -> isAreaClaimFreeSync(centerChunk, distance, ownerId));
     }
 
     /**
@@ -4833,14 +5430,16 @@ public class ClaimMain {
             String symbolNoClaim = instance.getLanguage().getMessage("map-symbol-no-claim");
             String symbolClaim = instance.getLanguage().getMessage("map-symbol-claim");
             String mapCursor = instance.getLanguage().getMessage("map-cursor");
-            World world = player.getWorld();
+            String worldName = centerChunk.getWorld().getName();
 
-            // Function to get chunk symbols
-            Function<Chunk, String> getChunkSymbol = chunk -> chunk.equals(centerChunk)
-                ? colorCursor + mapCursor + colorRelationNoClaim
-                : checkIfClaimExists(chunk) 
-                    ? getRelation(player, chunk) + symbolClaim + colorRelationNoClaim
+            // Symbol of a chunk, from its coordinates only: the map never loads (or generates) the chunks it shows.
+            BiFunction<Integer, Integer, String> getChunkSymbol = (x, z) -> {
+            	if (x == centerX && z == centerZ) return colorCursor + mapCursor + colorRelationNoClaim;
+            	Claim claim = getClaim(worldName, x, z);
+            	return claim != null
+                    ? getRelation(player, claim) + symbolClaim + colorRelationNoClaim
                     : colorRelationNoClaim + symbolNoClaim;
+            };
 
             Map<Integer, String> legendMap = new HashMap<>();
             legendMap.put(-3, "  " + name + (isClaimed ? " " + instance.getLanguage().getMessage("map-actual-claim-name-message-owner")
@@ -4857,8 +5456,7 @@ public class ClaimMain {
                 StringBuilder line = new StringBuilder(colorRelationNoClaim);
                 IntStream.rangeClosed(-10, 10).forEach(dx -> {
                     int[] offset = adjustDirection(dx, dz, direction);
-                    Chunk chunk = world.getChunkAt(centerX + offset[0], centerZ + offset[1]);
-                    String symbol = getChunkSymbol.apply(chunk);
+                    String symbol = getChunkSymbol.apply(centerX + offset[0], centerZ + offset[1]);
                     mapMessage.append(symbol);
                     line.append(symbol);
                 });
@@ -4872,12 +5470,13 @@ public class ClaimMain {
             });
 
             if (instance.isFolia()) {
-                Bukkit.getRegionScheduler().run(instance, player.getLocation(), task -> {
-                    mapLogic.run();
+                // Built here (claims only, by coordinates), shown on the player's own thread.
+                mapLogic.run();
+                instance.executeEntitySync(player, () -> {
                     if (scoreboard) {
                         updateScoreboard(cScoreboard, lines);
                     } else {
-                        instance.executeEntitySync(player, () -> player.sendMessage(mapMessage.toString()));
+                        player.sendMessage(mapMessage.toString());
                     }
                 });
             } else {
@@ -4971,7 +5570,17 @@ public class ClaimMain {
      * @return the relation as a string
      */
     public String getRelation(Player player, Chunk chunk) {
-    	Claim claim = listClaims.get(chunk);
+    	return getRelation(player, listClaims.get(chunk));
+    }
+    
+    /**
+     * Method to get the relation between a player and a claim.
+     *
+     * @param player the player
+     * @param claim the claim (may be null)
+     * @return the relation as a string
+     */
+    public String getRelation(Player player, Claim claim) {
     	if(claim == null) return instance.getLanguage().getMessage("map-claim-relation-visitor");
     	return checkMembre(claim, player) ? instance.getLanguage().getMessage("map-claim-relation-member") : instance.getLanguage().getMessage("map-claim-relation-visitor");
     }
@@ -4984,33 +5593,14 @@ public class ClaimMain {
      */
     public void updateWeatherChunk(Claim claim) {
 		Set<Chunk> chunks = claim.getChunks();
-		if(instance.isFolia()) {
-	    	Bukkit.getOnlinePlayers().forEach(p -> {
-	    		Bukkit.getRegionScheduler().run(instance, p.getLocation(), task -> {
-					Chunk c = p.getLocation().getChunk();
-					if(chunks.contains(c)) {
-						boolean value = claim.getPermissionForPlayer("Weather", p);
-		                if(value) {
-		                	p.resetPlayerWeather();
-		                } else {
-		                	p.setPlayerWeather(WeatherType.CLEAR);
-		                }
-					}
-	    		});
-	    	});
-		} else {
-	    	Bukkit.getOnlinePlayers().forEach(p -> {
-				Chunk c = p.getLocation().getChunk();
-				if(chunks.contains(c)) {
-					boolean value = claim.getPermissionForPlayer("Weather", p);
-	                if(value) {
-	                	p.resetPlayerWeather();
-	                } else {
-	                	p.setPlayerWeather(WeatherType.CLEAR);
-	                }
-				}
-	    	});
-		}
+		forPlayersIn(chunks, (p, c) -> {
+			boolean value = claim.getPermissionForPlayer("Weather", p);
+            if(value) {
+            	p.resetPlayerWeather();
+            } else {
+            	p.setPlayerWeather(WeatherType.CLEAR);
+            }
+		});
     }
 
     /**
@@ -5020,26 +5610,22 @@ public class ClaimMain {
      * @param result the new fly state
      */
     public void updateFlyChunk(Claim claim) {
+		if(instance.isFolia()) return;
 		Set<Chunk> chunks = claim.getChunks();
-		if(!instance.isFolia()) {
-	    	Bukkit.getOnlinePlayers().forEach(p -> {
-				Chunk c = p.getLocation().getChunk();
-				if(chunks.contains(c)) {
-					boolean value = claim.getPermissionForPlayer("Fly", p);
-	                CPlayer cPlayer = instance.getPlayerMain().getCPlayer(p.getUniqueId());
-	                if(value) {
-	                    if (cPlayer.getClaimAutofly()) {
-	                        instance.getPlayerMain().activePlayerFly(p);
-	                    }
-	                } else {
-	                    if (cPlayer.getClaimFly()) {
-	                        instance.getPlayerMain().removePlayerFly(p);
-	                    }
-	                }
-
-				}
-	    	});
-		}
+		forPlayersIn(chunks, (p, c) -> {
+			boolean value = claim.getPermissionForPlayer("Fly", p);
+            CPlayer cPlayer = instance.getPlayerMain().getCPlayer(p.getUniqueId());
+            if (cPlayer == null) return;
+            if(value) {
+                if (cPlayer.getClaimAutofly()) {
+                    instance.getPlayerMain().activePlayerFly(p);
+                }
+            } else {
+                if (cPlayer.getClaimFly()) {
+                    instance.getPlayerMain().removePlayerFly(p);
+                }
+            }
+		});
     }
     
     /**
@@ -5049,24 +5635,7 @@ public class ClaimMain {
      * @param result the new weather state
      */
     public void resetWeatherChunk(Claim claim) {
-		Set<Chunk> chunks = claim.getChunks();
-		if(instance.isFolia()) {
-	    	Bukkit.getOnlinePlayers().forEach(p -> {
-	    		Bukkit.getRegionScheduler().run(instance, p.getLocation(), task -> {
-					Chunk c = p.getLocation().getChunk();
-					if(chunks.contains(c)) {
-		                p.resetPlayerWeather();
-					}
-	    		});
-	    	});
-		} else {
-	    	Bukkit.getOnlinePlayers().forEach(p -> {
-				Chunk c = p.getLocation().getChunk();
-				if(chunks.contains(c)) {
-	                p.resetPlayerWeather();
-				}
-	    	});
-		}
+		forPlayersIn(claim.getChunks(), (p, c) -> p.resetPlayerWeather());
     }
 
     /**
@@ -5076,30 +5645,12 @@ public class ClaimMain {
      * @param result the new fly state
      */
     public void resetFlyChunk(Claim claim) {
-		Set<Chunk> chunks = claim.getChunks();
-		if(instance.isFolia()) {
-	    	Bukkit.getOnlinePlayers().forEach(p -> {
-	    		Bukkit.getRegionScheduler().run(instance, p.getLocation(), task -> {
-					Chunk c = p.getLocation().getChunk();
-					if(chunks.contains(c)) {
-		                CPlayer cPlayer = instance.getPlayerMain().getCPlayer(p.getUniqueId());
-		                if (cPlayer.getClaimFly()) {
-		                    instance.getPlayerMain().removePlayerFly(p);
-		                }
-					}
-	    		});
-	    	});
-		} else {
-	    	Bukkit.getOnlinePlayers().forEach(p -> {
-				Chunk c = p.getLocation().getChunk();
-				if(chunks.contains(c)) {
-	                CPlayer cPlayer = instance.getPlayerMain().getCPlayer(p.getUniqueId());
-	                if (cPlayer.getClaimFly()) {
-	                    instance.getPlayerMain().removePlayerFly(p);
-	                }
-				}
-	    	});
-		}
+		forPlayersIn(claim.getChunks(), (p, c) -> {
+            CPlayer cPlayer = instance.getPlayerMain().getCPlayer(p.getUniqueId());
+            if (cPlayer != null && cPlayer.getClaimFly()) {
+                instance.getPlayerMain().removePlayerFly(p);
+            }
+		});
     }
     
     /**
@@ -5108,28 +5659,11 @@ public class ClaimMain {
      * @param chunks the chunks
      */
     public void getMapAutoForChunks(Set<Chunk> chunks) {
-    	if(instance.isFolia()) {
-	        Bukkit.getOnlinePlayers().forEach(p -> {
-	        	Bukkit.getRegionScheduler().run(instance, p.getLocation(), task -> {
-		        	Chunk c = p.getLocation().getChunk();
-		        	if(chunks.contains(c)) {
-		        		CPlayer cPlayer = instance.getPlayerMain().getCPlayer(p.getUniqueId());
-		        		if(cPlayer.getClaimAutomap()) {
-		        			getMap(p,c,true);
-		        		}
-		        	}
-	        	});
-	        });
-    	} else {
-	        Bukkit.getOnlinePlayers().forEach(p -> {
-	        	Chunk c = p.getLocation().getChunk();
-	        	if(chunks.contains(c)) {
-	        		CPlayer cPlayer = instance.getPlayerMain().getCPlayer(p.getUniqueId());
-	        		if(cPlayer.getClaimAutomap()) {
-	        			getMap(p,c,true);
-	        		}
-	        	}
-	        });
-    	}
+    	forPlayersIn(chunks, (p, c) -> {
+    		CPlayer cPlayer = instance.getPlayerMain().getCPlayer(p.getUniqueId());
+    		if(cPlayer != null && cPlayer.getClaimAutomap()) {
+    			getMap(p,c,true);
+    		}
+    	});
     }
 }

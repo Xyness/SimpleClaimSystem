@@ -2,8 +2,10 @@ package fr.xyness.SCS.Config;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Objects;
@@ -12,7 +14,19 @@ import java.util.stream.Collectors;
 
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.entity.Animals;
+import org.bukkit.entity.ArmorStand;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Fish;
+import org.bukkit.entity.Golem;
+import org.bukkit.entity.Hanging;
+import org.bukkit.entity.Player;
+import org.bukkit.entity.Tameable;
+import org.bukkit.entity.Vehicle;
+import org.bukkit.inventory.InventoryHolder;
 
 import fr.xyness.SCS.Types.WorldMode;
 
@@ -29,6 +43,18 @@ public class ClaimSettings {
     
     /** List of restricted entity types. */
     private List<EntityType> restrictedEntityType = new ArrayList<>();
+    
+    /** Whether every container counts as a restricted interact block, listed or not (protect-all-containers). */
+    private boolean protectAllContainers = true;
+    
+    /** Materials already found to be containers or not, decided once per material. */
+    private final Map<Material, Boolean> containerTypes = new ConcurrentHashMap<>();
+    
+    /** Whether entities are restricted by their kind too, listed or not (protect-entities-by-category). */
+    private boolean protectEntitiesByCategory = true;
+    
+    /** Entity types the categories never restrict (ignored-entities). */
+    private Set<EntityType> ignoredEntityTypes = new HashSet<>();
     
     /** List of special blocks. */
     private List<Material> specialBlocks = new ArrayList<>();
@@ -84,7 +110,9 @@ public class ClaimSettings {
     public void clearAll() {
         restrictedItems.clear();
         restrictedInteractBlocks.clear();
+        containerTypes.clear();
         restrictedEntityType.clear();
+        ignoredEntityTypes.clear();
         specialBlocks.clear();
         BreakBlocksIgnore.clear();
         PlaceBlocksIgnore.clear();
@@ -164,7 +192,7 @@ public class ClaimSettings {
      * @param value The real command.
      */
     public void addAliase(String key, String value) {
-    	aliases.put(key, value);
+    	aliases.put(key.toLowerCase(Locale.ROOT), value);
     }
     
     /**
@@ -174,7 +202,7 @@ public class ClaimSettings {
      * @return The aliase.
      */
     public String getAliase(String key) {
-    	return aliases.get(key);
+    	return aliases.get(key.toLowerCase(Locale.ROOT));
     }
     
     /**
@@ -198,6 +226,73 @@ public class ClaimSettings {
     public boolean isRestrictedContainer(Material item) {
         return restrictedInteractBlocks.contains(item);
     }
+    
+    /**
+     * Checks if a block is a restricted container: listed, or a container the list does not name. The list alone
+     * missed the copper chests as they weather, the shelves, decorated pots and vaults, and an existing server never
+     * gets new entries in its list. A lectern is not one: reading it stays free, taking its book is checked apart.
+     *
+     * @param block The block to check.
+     * @return true if the block is a restricted container, false otherwise.
+     */
+    public boolean isRestrictedContainer(Block block) {
+        Material type = block.getType();
+        if (restrictedInteractBlocks.contains(type)) return true;
+        if (!protectAllContainers) return false;
+        Boolean known = containerTypes.get(type);
+        if (known == null) {
+        	known = isContainerBlock(block);
+        	containerTypes.put(type, known);
+        }
+        return known;
+    }
+    
+    /** Whether Block#getState(boolean) exists here (Paper): the state without a copy of the block's contents. */
+    private static volatile boolean stateWithoutSnapshot = true;
+    
+    /**
+     * Whether a block is a container, decided by what it is rather than by a list.
+     */
+    private static boolean isContainerBlock(Block block) {
+    	String name = block.getType().name();
+    	if (name.equals("LECTERN")) return false;
+    	if (name.endsWith("COPPER_CHEST") || name.endsWith("_SHELF") || name.equals("DECORATED_POT") || name.equals("VAULT")) return true;
+    	try {
+    		BlockState state;
+    		if (stateWithoutSnapshot) {
+    			try {
+    				state = block.getState(false);
+    			} catch (LinkageError e) {
+    				stateWithoutSnapshot = false;
+    				state = block.getState();
+    			}
+    		} else {
+    			state = block.getState();
+    		}
+    		return state instanceof InventoryHolder;
+    	} catch (RuntimeException e) {
+    		return false;
+    	}
+    }
+    
+    /**
+     * Whether taking the book of a lectern is checked: with every container, or when the list names the lectern.
+     *
+     * @return true if it is checked.
+     */
+    public boolean protectsLecternBooks() {
+    	return protectAllContainers || restrictedInteractBlocks.contains(Material.LECTERN);
+    }
+    
+    /**
+     * Sets whether every container counts as a restricted interact block (protect-all-containers).
+     *
+     * @param value the value.
+     */
+    public void setProtectAllContainers(boolean value) {
+    	this.protectAllContainers = value;
+    	containerTypes.clear();
+    }
 
     /**
      * Checks if the entity type is restricted.
@@ -207,6 +302,85 @@ public class ClaimSettings {
      */
     public boolean isRestrictedEntityType(EntityType e) {
         return restrictedEntityType.contains(e);
+    }
+    
+    /**
+     * Checks if an entity is restricted: its type is listed, or it is of a kind visitors should not use, whatever its
+     * exact type. The list alone missed chest boats, storage minecarts and every boat but the oak one on recent
+     * versions. Players never are.
+     *
+     * @param entity The entity to check.
+     * @return true if the entity is restricted, false otherwise.
+     */
+    public boolean isRestrictedEntity(Entity entity) {
+        if (entity instanceof Player) return false;
+        EntityType type = entity.getType();
+        if (restrictedEntityType.contains(type)) return true;
+        if (!protectEntitiesByCategory || ignoredEntityTypes.contains(type)) return false;
+        // An NPC of another plugin (Citizens marks them) is the server's, not something visitors would take.
+        if (entity.hasMetadata("NPC")) return false;
+        return entity instanceof Vehicle           // boats and rafts of every wood, minecarts of every kind, mounts
+            || entity instanceof InventoryHolder   // chest boats, chest and hopper minecarts, villagers, allays, llamas
+            || entity instanceof Tameable          // wolves, cats, parrots, horses
+            || entity instanceof Animals           // cows, sheep, goats, axolotls, camels, happy ghasts (lead, shear, milk, bucket)
+            || entity instanceof Fish              // fish, taken with a bucket
+            || entity instanceof Golem             // iron, snow and copper golems
+            || entity instanceof Hanging           // item frames, paintings, leash knots
+            || entity instanceof ArmorStand;
+    }
+    
+    /**
+     * Sets whether entities are restricted by their kind too (protect-entities-by-category).
+     *
+     * @param value the value.
+     */
+    public void setProtectEntitiesByCategory(boolean value) {
+    	this.protectEntitiesByCategory = value;
+    }
+    
+    /**
+     * Sets the entity types the categories never restrict (ignored-entities).
+     *
+     * @param names the entity type names.
+     */
+    public void setIgnoredEntityTypes(List<String> names) {
+    	Set<EntityType> types = new HashSet<>();
+    	names.forEach(name -> types.addAll(entityTypes(name)));
+    	this.ignoredEntityTypes = types;
+    }
+    
+    /**
+     * The entity types a configured name stands for: its constant, or its key ("minecraft:oak_boat" or "oak_boat").
+     * BOAT and CHEST_BOAT, single types before 1.21.2, stand for the boats and rafts of every wood.
+     */
+    private static List<EntityType> entityTypes(String configured) {
+    	List<EntityType> types = new ArrayList<>();
+    	if (configured == null || configured.isBlank()) return types;
+    	String name = configured.trim().toUpperCase(Locale.ROOT);
+    	if (name.startsWith("MINECRAFT:")) name = name.substring("MINECRAFT:".length());
+    	try {
+    		types.add(EntityType.valueOf(name));
+    		return types;
+    	} catch (IllegalArgumentException ignored) {
+    		// not a constant of this version
+    	}
+    	if (name.equals("BOAT") || name.equals("CHEST_BOAT")) {
+    		boolean chest = name.equals("CHEST_BOAT");
+    		for (EntityType type : EntityType.values()) {
+    			String n = type.name();
+    			boolean isChest = n.endsWith("_CHEST_BOAT") || n.endsWith("_CHEST_RAFT");
+    			if (isChest == chest && (n.endsWith("_BOAT") || n.endsWith("_RAFT"))) types.add(type);
+    		}
+    		if (!types.isEmpty()) return types;
+    	}
+    	try {
+    		@SuppressWarnings("deprecation")
+    		EntityType byName = EntityType.fromName(name.toLowerCase(Locale.ROOT));
+    		if (byName != null) types.add(byName);
+    	} catch (RuntimeException | LinkageError ignored) {
+    		// fromName is gone from this version
+    	}
+    	return types;
     }
 
     /**
@@ -505,10 +679,10 @@ public class ClaimSettings {
      */
     public void setRestrictedEntityType(List<String> mat) {
         restrictedEntityType.clear();
-        mat.stream()
-            .map(EntityType::fromName)
-            .filter(Objects::nonNull)
-            .forEach(restrictedEntityType::add);
+        // By constant first: on recent versions fromName("BOAT") meant the oak boat only, or nothing at all.
+        mat.forEach(name -> entityTypes(name).forEach(type -> {
+        	if (!restrictedEntityType.contains(type)) restrictedEntityType.add(type);
+        }));
     }
 
     /**

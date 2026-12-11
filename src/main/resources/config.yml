@@ -527,6 +527,13 @@ blocked-interact-blocks:
 - LOOM
 - SMOKER
 
+# Also block, for the setting "Interact with blocks", every container even when it is not in the list above:
+# chests and copper chests at every weathering stage, barrels, furnaces, hoppers, shelves, decorated pots, vaults,
+# and the containers of future versions (the list above is never completed on an existing server).
+# A lectern can still be read; taking its book needs the setting.
+# Set to false to block only the blocks of the list.
+protect-all-containers: true
+
 # List of blocked items for the setting "Use items"
 # https://hub.spigotmc.org/javadocs/bukkit/org/bukkit/Material.html
 blocked-items:
@@ -563,6 +570,18 @@ blocked-entities:
 - PIG
 - STRIDER
 - LLAMA
+
+# Also block, for the setting "Entities", every entity of these kinds even when it is not in the list above:
+# vehicles of every type (boats and rafts of every wood, minecarts of every kind, mounts), entities with an
+# inventory (chest boats, chest and hopper minecarts, villagers, allays), tamed and tameable animals, animals,
+# fish, golems, hanging entities (item frames, paintings, leash knots) and armor stands. Players never are.
+# Set to false to block only the entities of the list.
+protect-entities-by-category: true
+
+# Entity types the categories above never block, for example VILLAGER to let visitors trade
+# (the list "blocked-entities" still applies to them)
+# https://hub.spigotmc.org/javadocs/bukkit/org/bukkit/entity/EntityType.html
+ignored-entities: []
 
 # List of blocked blocks for the setting "Destroy special blocks"
 # https://hub.spigotmc.org/javadocs/bukkit/org/bukkit/Material.html

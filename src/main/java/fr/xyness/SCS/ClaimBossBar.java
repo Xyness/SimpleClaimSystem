@@ -226,23 +226,9 @@ public class ClaimBossBar {
      */
     public void activateBossBar(Set<Chunk> chunks) {
     	if (!instance.getSettings().getBooleanSetting("bossbar")) return;
-    	if(instance.isFolia()) {
-            Bukkit.getOnlinePlayers().forEach(p -> {
-            	Bukkit.getRegionScheduler().run(instance, p.getLocation(), task -> {
-                	Chunk c = p.getLocation().getChunk();
-                	if(chunks.contains(c)) {
-                		activeBossBar(p,c);
-                	}
-            	});
-            });
-    	} else {
-            Bukkit.getOnlinePlayers().forEach(p -> {
-            	Chunk c = p.getLocation().getChunk();
-            	if(chunks.contains(c)) {
-            		activeBossBar(p,c);
-            	}
-            });
-    	}
+    	// Each player on their own thread: on Folia, a region task at a location read earlier could find them gone to
+    	// another region, where their chunk is not that thread's to read.
+    	instance.getMain().forPlayersIn(chunks, (p, c) -> activeBossBar(p, c));
     }
     
     /**
@@ -252,22 +238,6 @@ public class ClaimBossBar {
      */
     public void deactivateBossBar(Set<Chunk> chunks) {
     	if (!instance.getSettings().getBooleanSetting("bossbar")) return;
-    	if(instance.isFolia()) {
-            Bukkit.getOnlinePlayers().forEach(p -> {
-            	Bukkit.getRegionScheduler().run(instance, p.getLocation(), task -> {
-                	Chunk c = p.getLocation().getChunk();
-                	if(chunks.contains(c)) {
-                		disableBossBar(p);
-                	}
-            	});
-            });
-    	} else {
-            Bukkit.getOnlinePlayers().forEach(p -> {
-            	Chunk c = p.getLocation().getChunk();
-            	if(chunks.contains(c)) {
-            		disableBossBar(p);
-            	}
-            });
-    	}
+    	instance.getMain().forPlayersIn(chunks, (p, c) -> disableBossBar(p));
     }
 }

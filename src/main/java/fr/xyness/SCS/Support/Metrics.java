@@ -93,6 +93,13 @@ public class Metrics {
     boolean logErrors = config.getBoolean("logFailedRequests", false);
     boolean logSentData = config.getBoolean("logSentData", false);
     boolean logResponseStatusText = config.getBoolean("logResponseStatusText", false);
+    // Folia has no Bukkit scheduler (runTask throws there): as upstream bStats does since 3.1.0, no task consumer
+    // on Folia, the data is gathered on the bStats thread.
+    boolean isFolia = false;
+    try {
+      isFolia = Class.forName("io.papermc.paper.threadedregions.RegionizedServer") != null;
+    } catch (Exception e) {
+    }
     metricsBase =
         new MetricsBase(
             "bukkit",
@@ -101,7 +108,7 @@ public class Metrics {
             enabled,
             this::appendPlatformData,
             this::appendServiceData,
-            submitDataTask -> Bukkit.getScheduler().runTask(plugin, submitDataTask),
+            isFolia ? null : submitDataTask -> Bukkit.getScheduler().runTask(plugin, submitDataTask),
             plugin::isEnabled,
             (message, error) -> this.plugin.getLogger().log(Level.WARNING, message, error),
             (message) -> this.plugin.getLogger().log(Level.INFO, message),

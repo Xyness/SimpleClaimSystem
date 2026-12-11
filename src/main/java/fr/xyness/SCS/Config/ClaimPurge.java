@@ -101,17 +101,7 @@ public class ClaimPurge {
      * Purge claims of offline players.
      */
     public void purgeClaims() {
-        Map<String, String> players = new HashMap<>();
-        for (String owner : instance.getMain().getClaimsOwners()) {
-        	UUID uuid = instance.getPlayerMain().getPlayerUUID(owner);
-        	if (uuid == null) continue;
-        	OfflinePlayer p = Bukkit.getOfflinePlayer(uuid);
-            if (hasBeenOfflineFor(p)) {
-                int nb = instance.getMain().getPlayerClaimsCount(p.getUniqueId());
-                players.put(owner, String.valueOf(nb));
-                instance.getMain().deleteAllClaims(owner);
-            }
-        }
+        Map<String, String> players = purgeOwners();
         StringBuilder sb = new StringBuilder();
         if (players.isEmpty()) {
             sb.append("no claims removed.");
@@ -133,17 +123,7 @@ public class ClaimPurge {
      * Purge claims manually of offline players.
      */
     public void purgeClaims(Player player) {
-        Map<String, String> players = new HashMap<>();
-        for (String owner : instance.getMain().getClaimsOwners()) {
-        	UUID uuid = instance.getPlayerMain().getPlayerUUID(owner);
-        	if (uuid == null) continue;
-        	OfflinePlayer p = Bukkit.getOfflinePlayer(uuid);
-            if (hasBeenOfflineFor(p)) {
-                int nb = instance.getMain().getPlayerClaimsCount(p.getUniqueId());
-                players.put(owner, String.valueOf(nb));
-                instance.getMain().deleteAllClaims(owner);
-            }
-        }
+        Map<String, String> players = purgeOwners();
         StringBuilder sb = new StringBuilder();
         if (players.isEmpty()) {
             sb.append("no claims removed.");
@@ -159,6 +139,26 @@ public class ClaimPurge {
             sb.append(".");
         }
         player.sendMessage("Auto-purge: " + sb.toString());
+    }
+
+    /**
+     * Deletes the claims of every owner offline for too long. Owners are taken by account (UUID): resolved by name,
+     * a name taken over by someone else after its old owner left could keep or lose the wrong claims.
+     *
+     * @return the purged owners' names and their claims counts
+     */
+    private Map<String, String> purgeOwners() {
+        Map<String, String> players = new HashMap<>();
+        for (UUID uuid : instance.getMain().getClaimsOwnersUUID()) {
+        	OfflinePlayer p = Bukkit.getOfflinePlayer(uuid);
+            if (hasBeenOfflineFor(p)) {
+                int nb = instance.getMain().getPlayerClaimsCount(uuid);
+                String name = instance.getMain().getPlayerClaims(uuid).stream().findFirst().map(c -> c.getOwner()).orElse(uuid.toString());
+                players.put(name, String.valueOf(nb));
+                instance.getMain().deleteAllClaims(uuid);
+            }
+        }
+        return players;
     }
 
     /**
