@@ -13,7 +13,6 @@ import java.util.Stack;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -120,7 +119,9 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
         String playerName = player.getName();
         Chunk chunk = player.getLocation().getChunk();
 
-        CompletableFuture<List<String>> future = CompletableFuture.supplyAsync(() -> {
+        // Built right here: the suggestions come from memory, and waiting on the shared pool for them froze the
+        // server whenever another plugin stalled that pool.
+        java.util.function.Supplier<List<String>> future = () -> {
             List<String> completions = new ArrayList<>();
             
             if (args.length == 1) {
@@ -135,13 +136,8 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
 
             return completions;
-        });
-
-        try {
-            return future.get();
-        } catch (ExecutionException | InterruptedException e) {
-            return Collections.emptyList();
-        }
+        };
+        return future.get();
     }
     
     

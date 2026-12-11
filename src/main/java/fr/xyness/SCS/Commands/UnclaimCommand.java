@@ -4,8 +4,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 
 import org.bukkit.Chunk;
@@ -60,7 +58,9 @@ public class UnclaimCommand implements CommandExecutor, TabCompleter {
 
         Player player = (Player) sender;
 
-        CompletableFuture<List<String>> future = CompletableFuture.supplyAsync(() -> {
+        // Built right here: the suggestions come from memory, and waiting on the shared pool for them froze the
+        // server whenever another plugin stalled that pool.
+        java.util.function.Supplier<List<String>> future = () -> {
             List<String> completions = new ArrayList<>();
             
             if (args.length == 1) {
@@ -68,13 +68,8 @@ public class UnclaimCommand implements CommandExecutor, TabCompleter {
             }
 
             return completions;
-        });
-
-        try {
-            return future.get();
-        } catch (ExecutionException | InterruptedException e) {
-            return new ArrayList<>();
-        }
+        };
+        return future.get();
     }
 
 
