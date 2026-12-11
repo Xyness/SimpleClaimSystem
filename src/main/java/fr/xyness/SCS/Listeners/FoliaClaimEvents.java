@@ -163,9 +163,10 @@ public class FoliaClaimEvents implements Listener {
     @EventHandler
     public void onPlayerTeleport(PlayerTeleportEvent event) {
     	Bukkit.getRegionScheduler().run(instance, event.getTo(), task -> {
-    		Chunk to = SafeChunk.of(event.getTo());
+    		// On the region that owns the destination: the real chunk, which the arrival effects keep.
+    		Chunk to = event.getTo().getChunk();
     		Bukkit.getRegionScheduler().run(instance, event.getFrom(), subtask -> {
-    			Chunk from = SafeChunk.of(event.getFrom());
+    			Chunk from = event.getFrom().getChunk();
     			Bukkit.getGlobalRegionScheduler().run(instance, maintask -> {
     				Player player = event.getPlayer();
                     if(!player.isOnline() || player.hasMetadata("NPC")) return;

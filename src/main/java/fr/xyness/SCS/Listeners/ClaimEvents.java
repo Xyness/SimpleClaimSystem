@@ -495,7 +495,10 @@ public class ClaimEvents implements Listener {
             	Location playerLocation = player.getLocation();
                 Location pearlLocation = pearl.getLocation();
                 
-                Chunk to = SafeChunk.of(pearlLocation);
+                // The pearl's chunk belongs to the region handling this event: the real chunk, which the arrival
+                // effects below (auto-claim, boss bar, fly) keep. The thrower can stand in another region (another
+                // dimension even): their chunk only serves lookups, so it is never fetched (issue #98).
+                Chunk to = pearlLocation.getChunk();
                 Chunk from = SafeChunk.of(playerLocation);
                 if (!instance.getMain().checkIfClaimExists(to)) {
                 	instance.getBossBars().disableBossBar(player);
