@@ -1,5 +1,6 @@
 package fr.xyness.SCS.Listeners;
 
+import fr.xyness.SCS.Types.SafeChunk;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -137,7 +138,7 @@ public class FoliaClaimEvents implements Listener {
      */
     @EventHandler
     public void onPlayerPickupItem(PlayerAttemptPickupItemEvent event) {
-    	Chunk chunk = event.getItem().getLocation().getChunk();
+    	Chunk chunk = SafeChunk.of(event.getItem().getLocation());
     	Player player = event.getPlayer();
     	WorldMode mode = instance.getSettings().getWorldMode(player.getWorld().getName());
     	if(instance.getPlayerMain().checkPermPlayer(player, "scs.bypass")) return;
@@ -162,9 +163,9 @@ public class FoliaClaimEvents implements Listener {
     @EventHandler
     public void onPlayerTeleport(PlayerTeleportEvent event) {
     	Bukkit.getRegionScheduler().run(instance, event.getTo(), task -> {
-    		Chunk to = event.getTo().getChunk();
+    		Chunk to = SafeChunk.of(event.getTo());
     		Bukkit.getRegionScheduler().run(instance, event.getFrom(), subtask -> {
-    			Chunk from = event.getFrom().getChunk();
+    			Chunk from = SafeChunk.of(event.getFrom());
     			Bukkit.getGlobalRegionScheduler().run(instance, maintask -> {
     				Player player = event.getPlayer();
                     if(!player.isOnline() || player.hasMetadata("NPC")) return;

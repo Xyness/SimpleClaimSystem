@@ -38,6 +38,22 @@ class ClaimChunkMap extends ConcurrentHashMap<Chunk, Claim> {
         return super.remove(chunk);
     }
 
+    /**
+     * By coordinates for any chunk, a real one or a {@code SafeChunk}: a lookup never needs the chunk itself,
+     * and on Folia getting the real one from another region's thread throws.
+     */
+    @Override
+    public Claim get(Object key) {
+        if (key instanceof Chunk c) return c.getWorld() == null ? null : getByCoords(c.getWorld().getName(), c.getX(), c.getZ());
+        return super.get(key);
+    }
+
+    @Override
+    public boolean containsKey(Object key) {
+        if (key instanceof Chunk c) return c.getWorld() != null && containsCoords(c.getWorld().getName(), c.getX(), c.getZ());
+        return super.containsKey(key);
+    }
+
     @Override
     public void clear() {
         byCoords.clear();

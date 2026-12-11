@@ -1,5 +1,6 @@
 package fr.xyness.SCS.Listeners;
 
+import fr.xyness.SCS.Types.SafeChunk;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -227,7 +228,7 @@ public class ClaimEvents implements Listener {
 	                        if (entity.getType() == EntityType.PLAYER) {
 	                            Player player = (Player) entity;
 	                            if(player == damager) return;
-	                            Chunk chunk = player.getLocation().getChunk();
+	                            Chunk chunk = SafeChunk.of(player.getLocation());
 	                            Claim claim = instance.getMain().getClaim(chunk);
 
 	                            if (claim != null) {
@@ -435,7 +436,7 @@ public class ClaimEvents implements Listener {
         boolean shouldCancel = false;
 
         if (event.getHitBlock() != null) {
-            Chunk chunk = event.getHitBlock().getChunk();
+            Chunk chunk = SafeChunk.of(event.getHitBlock());
             if (instance.getMain().checkIfClaimExists(chunk) && !instance.getMain().canPermCheck(chunk, "Explosions", "Natural")) {
                 shouldCancel = true;
             } else if (mode == WorldMode.SURVIVAL_REQUIRING_CLAIMS && !instance.getSettings().getSettingSRC("Explosions")) {
@@ -444,7 +445,7 @@ public class ClaimEvents implements Listener {
         }
 
         if (event.getHitEntity() != null) {
-            Chunk chunk = event.getHitEntity().getLocation().getChunk();
+            Chunk chunk = SafeChunk.of(event.getHitEntity().getLocation());
             if (instance.getMain().checkIfClaimExists(chunk) && !instance.getMain().canPermCheck(chunk, "Explosions", "Natural")) {
                 shouldCancel = true;
             } else if (mode == WorldMode.SURVIVAL_REQUIRING_CLAIMS && !instance.getSettings().getSettingSRC("Explosions")) {
@@ -473,7 +474,7 @@ public class ClaimEvents implements Listener {
 		if (instance.getMinecraftVersion().contains("1.21") && event.getEntityType() == EntityType.WIND_CHARGE) {
             if (event.getHitBlock() != null) {
             	Block block = event.getHitBlock();
-            	Chunk chunk = block.getLocation().getChunk();
+            	Chunk chunk = SafeChunk.of(block.getLocation());
                 if (instance.getMain().checkIfClaimExists(chunk) && !instance.getMain().canPermCheck(chunk, "Explosions", "Natural")) {
                 	event.setCancelled(true);
                 } else if (mode == WorldMode.SURVIVAL_REQUIRING_CLAIMS && !instance.getSettings().getSettingSRC("Explosions")) {
@@ -481,7 +482,7 @@ public class ClaimEvents implements Listener {
                 }
             }
             if (event.getHitEntity() != null) {
-        		Chunk chunk = event.getHitEntity().getLocation().getChunk();
+        		Chunk chunk = SafeChunk.of(event.getHitEntity().getLocation());
         		if(instance.getMain().checkIfClaimExists(chunk) && !instance.getMain().canPermCheck(chunk, "Explosions", "Natural")) {
         			event.setCancelled(true);
         		} else if (mode == WorldMode.SURVIVAL_REQUIRING_CLAIMS && !instance.getSettings().getSettingSRC("Explosions")) {
@@ -494,8 +495,8 @@ public class ClaimEvents implements Listener {
             	Location playerLocation = player.getLocation();
                 Location pearlLocation = pearl.getLocation();
                 
-                Chunk to = pearlLocation.getChunk();
-                Chunk from = playerLocation.getChunk();
+                Chunk to = SafeChunk.of(pearlLocation);
+                Chunk from = SafeChunk.of(playerLocation);
                 if (!instance.getMain().checkIfClaimExists(to)) {
                 	instance.getBossBars().disableBossBar(player);
                 	return;
@@ -674,13 +675,13 @@ public class ClaimEvents implements Listener {
 		if(instance.getPlayerMain().checkPermPlayer(player, "scs.bypass")) return;
 		WorldMode mode = instance.getSettings().getWorldMode(player.getLocation().getWorld().getName());
 		Block block = event.getBlock();
-		Chunk chunk = block.getLocation().getChunk();
+		Chunk chunk = SafeChunk.of(block.getLocation());
 		
 	    if (block.getBlockData() instanceof Bed bed) {
 	        if (!instance.getSettings().isPlaceBlockIgnore(block.getType())) {
 	            BlockFace facing = bed.getFacing();
 	            Block adjacentBlock = block.getRelative(facing);
-	            Chunk adjacentChunk = adjacentBlock.getChunk();
+	            Chunk adjacentChunk = SafeChunk.of(adjacentBlock);
 
 	            if (!chunk.equals(adjacentChunk)) {
 	                if (instance.getMain().checkIfClaimExists(adjacentChunk) &&
@@ -1201,11 +1202,11 @@ public class ClaimEvents implements Listener {
     public void onLiquidFlow(BlockFromToEvent event) {
     	Block block = event.getBlock();
     	Block toBlock = event.getToBlock();
-    	Chunk chunk = toBlock.getLocation().getChunk();
+    	Chunk chunk = SafeChunk.of(toBlock.getLocation());
     	WorldMode mode = instance.getSettings().getWorldMode(toBlock.getLocation().getWorld().getName());
-    	if(block.getLocation().getChunk().equals(chunk)) return;
+    	if(SafeChunk.of(block.getLocation()).equals(chunk)) return;
     	if(instance.getMain().checkIfClaimExists(chunk)) {
-    		if(instance.getMain().getOwnerInClaim(chunk).equals(instance.getMain().getOwnerInClaim(block.getLocation().getChunk()))) return;
+    		if(instance.getMain().getOwnerInClaim(chunk).equals(instance.getMain().getOwnerInClaim(SafeChunk.of(block.getLocation())))) return;
     		if(instance.getMain().canPermCheck(chunk, "Liquids", "Natural")) return;
             if (block.isLiquid()) {
                 if (toBlock.getBlockData() instanceof Waterlogged) {
@@ -1268,11 +1269,11 @@ public class ClaimEvents implements Listener {
     		event.setCancelled(true);
     		return;
     	}
-    	Chunk targetChunk = block.getRelative(((Directional) event.getBlock().getBlockData()).getFacing()).getLocation().getChunk();
-    	if(block.getLocation().getChunk().equals(targetChunk)) return;
+    	Chunk targetChunk = SafeChunk.of(block.getRelative(((Directional) event.getBlock().getBlockData()).getFacing()).getLocation());
+    	if(SafeChunk.of(block.getLocation()).equals(targetChunk)) return;
     	WorldMode mode = instance.getSettings().getWorldMode(block.getLocation().getWorld().getName());
     	if(instance.getMain().checkIfClaimExists(targetChunk)) {
-    		if(instance.getMain().getOwnerInClaim(block.getLocation().getChunk()).equals(instance.getMain().getOwnerInClaim(targetChunk))) return;
+    		if(instance.getMain().getOwnerInClaim(SafeChunk.of(block.getLocation())).equals(instance.getMain().getOwnerInClaim(targetChunk))) return;
     		if(!instance.getMain().canPermCheck(targetChunk, "Redstone", "Natural")) {
     			event.setCancelled(true);
     		}
@@ -1284,16 +1285,16 @@ public class ClaimEvents implements Listener {
 	@EventHandler
 	public void onRedstoneChange(BlockRedstoneEvent event) {
 	    Block targetBlock = event.getBlock();
-	    Chunk targetChunk = targetBlock.getChunk();
+	    Chunk targetChunk = SafeChunk.of(targetBlock);
 	    if (event.getNewCurrent() <= 0) return;
 	    WorldMode mode = instance.getSettings().getWorldMode(targetBlock.getLocation().getWorld().getName());
 	    BlockFace[] faces = { BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST };
 	    for (BlockFace face : faces) {
 	        Block neighbor = targetBlock.getRelative(face);
 	        if (neighbor.getType() == Material.AIR) continue;
-	        if (!neighbor.getChunk().equals(targetChunk)) {
+	        if (!SafeChunk.of(neighbor).equals(targetChunk)) {
                 if (instance.getMain().checkIfClaimExists(targetChunk)) {
-                	if(instance.getMain().getOwnerInClaim(neighbor.getChunk()).equals(instance.getMain().getOwnerInClaim(targetChunk))) return;
+                	if(instance.getMain().getOwnerInClaim(SafeChunk.of(neighbor)).equals(instance.getMain().getOwnerInClaim(targetChunk))) return;
                 	if(!instance.getMain().canPermCheck(targetChunk, "Redstone", "Natural")) {
                 		event.setNewCurrent(0);
                 	}
@@ -1317,7 +1318,7 @@ public class ClaimEvents implements Listener {
         if(!affectedBlocks.isEmpty()) {
             affectedBlocks.add(piston.getRelative(direction));
         }
-        if (!canPistonMoveBlock(affectedBlocks, direction, piston.getLocation().getChunk(),false)) {
+        if (!canPistonMoveBlock(affectedBlocks, direction, SafeChunk.of(piston.getLocation()),false)) {
             event.setCancelled(true);
         }
     }
@@ -1334,7 +1335,7 @@ public class ClaimEvents implements Listener {
         if (event.isSticky() && !affectedBlocks.isEmpty()) {
             affectedBlocks.add(piston.getRelative(direction));
         }
-        if (!canPistonMoveBlock(affectedBlocks, direction, piston.getLocation().getChunk(),true)) {
+        if (!canPistonMoveBlock(affectedBlocks, direction, SafeChunk.of(piston.getLocation()),true)) {
             event.setCancelled(true);
         }
     }
@@ -1617,12 +1618,12 @@ public class ClaimEvents implements Listener {
     }
 
     private boolean hasCrossChunkRedstoneSourceAndNeedBlock(Block block) {
-        Chunk currentChunk = block.getChunk();
+        Chunk currentChunk = SafeChunk.of(block);
 
         for (BlockFace face : BlockFace.values()) {
             Block neighbor = block.getRelative(face);
-            if (neighbor.getBlockPower() > 0 && !neighbor.getChunk().equals(currentChunk)) {
-            	if(instance.getMain().getOwnerInClaim(neighbor.getChunk()).equals(instance.getMain().getOwnerInClaim(currentChunk))) return false;
+            if (neighbor.getBlockPower() > 0 && !SafeChunk.of(neighbor).equals(currentChunk)) {
+            	if(instance.getMain().getOwnerInClaim(SafeChunk.of(neighbor)).equals(instance.getMain().getOwnerInClaim(currentChunk))) return false;
             	if(!instance.getMain().canPermCheck(currentChunk, "Redstone", "Natural")) {
             		return true;
             	}
@@ -1644,7 +1645,7 @@ public class ClaimEvents implements Listener {
     	WorldMode mode = instance.getSettings().getWorldMode(pistonChunk.getWorld().getName());
     	if(retractOrNot) {
 	        for (Block block : blocks) {
-	        	Chunk chunk = block.getLocation().getChunk();
+	        	Chunk chunk = SafeChunk.of(block.getLocation());
 	            if (!chunk.equals(pistonChunk)) {
 	                if (instance.getMain().checkIfClaimExists(chunk)) {
 	                	if(instance.getMain().getOwnerInClaim(pistonChunk).equals(instance.getMain().getOwnerInClaim(chunk))) return true;
@@ -1659,7 +1660,7 @@ public class ClaimEvents implements Listener {
 	        return true;
     	}
         for (Block block : blocks) {
-            Chunk chunk = block.getRelative(direction).getLocation().getChunk();
+            Chunk chunk = SafeChunk.of(block.getRelative(direction).getLocation());
             if (!chunk.equals(pistonChunk)) {
                 if (instance.getMain().checkIfClaimExists(chunk)) {
                 	if(instance.getMain().getOwnerInClaim(pistonChunk).equals(instance.getMain().getOwnerInClaim(chunk))) return true;

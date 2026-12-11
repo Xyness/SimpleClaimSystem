@@ -905,10 +905,10 @@ public class ClaimEventsEnterLeave implements Listener {
      * @return true if the player has changed chunk, false otherwise.
      */
     private boolean hasChangedChunk(PlayerMoveEvent event) {
-        int fromChunkX = event.getFrom().getChunk().getX();
-        int fromChunkZ = event.getFrom().getChunk().getZ();
-        int toChunkX = event.getTo().getChunk().getX();
-        int toChunkZ = event.getTo().getChunk().getZ();
+        int fromChunkX = (event.getFrom().getBlockX() >> 4);
+        int fromChunkZ = (event.getFrom().getBlockZ() >> 4);
+        int toChunkX = (event.getTo().getBlockX() >> 4);
+        int toChunkZ = (event.getTo().getBlockZ() >> 4);
         return fromChunkX != toChunkX || fromChunkZ != toChunkZ;
     }
     
@@ -919,10 +919,10 @@ public class ClaimEventsEnterLeave implements Listener {
      * @return true if the vehicle has changed chunk, false otherwise.
      */
     private boolean hasChangedChunk(VehicleMoveEvent event) {
-        int fromChunkX = event.getFrom().getChunk().getX();
-        int fromChunkZ = event.getFrom().getChunk().getZ();
-        int toChunkX = event.getTo().getChunk().getX();
-        int toChunkZ = event.getTo().getChunk().getZ();
+        int fromChunkX = (event.getFrom().getBlockX() >> 4);
+        int fromChunkZ = (event.getFrom().getBlockZ() >> 4);
+        int toChunkX = (event.getTo().getBlockX() >> 4);
+        int toChunkZ = (event.getTo().getBlockZ() >> 4);
         return fromChunkX != toChunkX || fromChunkZ != toChunkZ;
     }
 }
