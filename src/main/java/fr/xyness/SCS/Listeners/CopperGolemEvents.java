@@ -146,15 +146,23 @@ public class CopperGolemEvents implements Listener {
         try {
             Block block = (Block) getBlockMethod.invoke(event);
             if (block == null) return;
-            if (!instance.getSettings().isRestrictedContainer(block.getType())) return;
+            // Every target of this event is a container (a copper chest to empty, a chest to fill): no list to
+            // match, which missed the weathered and waxed copper chests.
             // The container can be in another region than the golem (it searches 32 blocks around): no getChunk().
             Chunk chunk = SafeChunk.of(block);
-            if (instance.getMain().checkIfClaimExists(chunk)) {
-                Claim claim = instance.getMain().getClaim(chunk);
-                Object entity = getEntityMethod.invoke(event);
-                // A golem standing in a claim of the same owner works for that owner: carrying items between two
-                // of their claims is what it was built for, whoever stood nearest when it appeared.
-                if (entity instanceof Entity golem && standsOnOwnersLand(golem, claim)) return;
+            Object entity = getEntityMethod.invoke(event);
+            Claim targetClaim = instance.getMain().getClaim(chunk);
+            Claim golemClaim = entity instanceof Entity golem ? instance.getMain().getClaim(SafeChunk.of(golem.getLocation())) : null;
+            // A golem moves items within one owner's land (between their claims, issue #99) or within the wild.
+            // Across that line it would carry a claim's items away: a foreign golem led onto the land emptying the
+            // chests into one just outside, or the owner's golem filling a chest a griefer put past the border.
+            if (targetClaim != null && golemClaim != null && sameOwner(golemClaim, targetClaim)) return;
+            if (targetClaim == null && golemClaim != null) {
+                setAllowedMethod.invoke(event, false);
+                return;
+            }
+            if (targetClaim != null) {
+                Claim claim = targetClaim;
                 UUID creator = entity instanceof Entity ? golemCreators.get(((Entity) entity).getUniqueId()) : null;
                 if (!creatorCanInteract(claim, creator)) {
                     setAllowedMethod.invoke(event, false);
@@ -170,15 +178,14 @@ public class CopperGolemEvents implements Listener {
     }
 
     /**
-     * Whether the golem stands in a claim of the owner of {@code claim} (that claim or another of theirs).
+     * Whether two claims have the same owner.
      *
-     * @param golem the copper golem.
-     * @param claim the claim the container is in.
-     * @return true if the golem is on that owner's land.
+     * @param a a claim.
+     * @param b another claim.
+     * @return true if one player owns both.
      */
-    private boolean standsOnOwnersLand(Entity golem, Claim claim) {
-        Claim here = instance.getMain().getClaim(SafeChunk.of(golem.getLocation()));
-        return here != null && here.getUUID() != null && here.getUUID().equals(claim.getUUID());
+    private static boolean sameOwner(Claim a, Claim b) {
+        return a.getUUID() != null && a.getUUID().equals(b.getUUID());
     }
 
     /**
