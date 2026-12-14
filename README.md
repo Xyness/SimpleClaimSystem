@@ -12,24 +12,24 @@
 
 # SimpleClaimSystem
 
-A powerful and fully configurable chunk-based land protection plugin for Minecraft servers. Players can claim, manage, and customize their territories with an intuitive GUI system.
+A chunk-based land protection plugin for Minecraft servers. Players claim, manage and set up their land from menus, and you decide what is allowed inside.
 
 ## Features
 
-- **Chunk-based claiming** with multi-chunk support, radius claiming, and merging
-- **Fully configurable GUIs** for claim management, settings, members, bans, and more
-- **Per-claim permissions** for visitors, members, and natural events (30+ settings)
-- **Economy integration** with Vault for claim purchasing and selling
-- **Map visualization** via Dynmap, BlueMap, and Pl3xMap
-- **Bedrock Edition support** through Floodgate/Geyser
-- **Multi-platform** - built on Spigot API, fully compatible with Paper, Purpur, and Folia
-- **Multi-language** support
-- **Auto-claim & auto-map** modes for quick territory expansion
-- **Protected areas** for server-managed regions
-- **PlaceholderAPI** expansion for scoreboards and chat
-- **Auto-purge** system for inactive player claims
-- **Complete API** with sync and async methods for developers
-- **GriefPrevention** migration support
+- Chunk-based claiming with multi-chunk support, radius claiming, and merging
+- Fully configurable GUIs for claim management, settings, members, bans, and more
+- Per-claim permissions for visitors, members, and natural events (30+ settings)
+- Economy integration with Vault for claim purchasing and selling
+- Map visualization via Dynmap, BlueMap, and Pl3xMap
+- Bedrock Edition support through Floodgate/Geyser
+- Multi-platform: built on Spigot API, fully compatible with Paper, Purpur, and Folia
+- Multi-language support
+- Auto-claim & auto-map modes for quick territory expansion
+- Protected areas for server-managed regions
+- PlaceholderAPI expansion for scoreboards and chat
+- Auto-purge system for inactive player claims
+- Complete API with sync and async methods for developers
+- GriefPrevention migration support
 
 ## Compatibility
 
@@ -73,7 +73,7 @@ cd SimpleClaimSystem
 
 The output JAR will be at `build/libs/SimpleClaimSystem-1.13.1.jar`.
 
-## API Usage
+## API usage
 
 Add SimpleClaimSystem as a dependency via [JitPack](https://jitpack.io/#Xyness/SimpleClaimSystem):
 
@@ -144,9 +144,9 @@ api.addPlayerToClaimAsync(claim, "PlayerName").thenAccept(success -> {
 
 ## Links
 
-- **Wiki:** [Documentation](https://celestis.dev/plugins/simpleclaimsystem/wiki/getting-started)
-- **Discord:** [Join](https://discord.gg/6sRTGprM95)
-- **Issues:** [GitHub Issues](https://github.com/Xyness/SimpleClaimSystem/issues)
+- Wiki: [Documentation](https://celestis.dev/plugins/simpleclaimsystem/wiki/getting-started)
+- Discord: [Join](https://discord.gg/6sRTGprM95)
+- Issues: [GitHub Issues](https://github.com/Xyness/SimpleClaimSystem/issues)
 
 ## bStats
 
