@@ -94,11 +94,11 @@ public class CPlayer {
     public CScoreboard getScoreboard() { return this.scoreboard; }
 
     // --- Permission-based limit getters ---
+    // They only read granted permissions: getEffectivePermissions also lists negated ones,
+    // and a negated scs.claim.0 or scs.claim-cost.0 must not lift a limit or a price.
 
     /**
      * Merges two limits, keeping the higher one: 0 is unlimited, so it wins over any number.
-     * The getters below only merge granted permissions, since getEffectivePermissions also lists
-     * negated ones and a negated scs.claim.0 must not lift a limit.
      */
     private static int higherLimit(int a, int b) {
         return a == 0 || b == 0 ? 0 : Math.max(a, b);
@@ -189,6 +189,7 @@ public class CPlayer {
         }
 
         int n = player.getEffectivePermissions().stream()
+            .filter(PermissionAttachmentInfo::getValue)
             .map(PermissionAttachmentInfo::getPermission)
             .map(CPlayerMain.DELAY_PATTERN::matcher)
             .filter(Matcher::find)
@@ -260,6 +261,7 @@ public class CPlayer {
         }
 
         double n = player.getEffectivePermissions().stream()
+            .filter(PermissionAttachmentInfo::getValue)
             .map(PermissionAttachmentInfo::getPermission)
             .map(CPlayerMain.COST_PATTERN::matcher)
             .filter(Matcher::find)
@@ -295,6 +297,7 @@ public class CPlayer {
         }
 
         double n = player.getEffectivePermissions().stream()
+            .filter(PermissionAttachmentInfo::getValue)
             .map(PermissionAttachmentInfo::getPermission)
             .map(CPlayerMain.CHUNK_COST_PATTERN::matcher)
             .filter(Matcher::find)
@@ -330,6 +333,7 @@ public class CPlayer {
         }
 
         double n = player.getEffectivePermissions().stream()
+            .filter(PermissionAttachmentInfo::getValue)
             .map(PermissionAttachmentInfo::getPermission)
             .map(CPlayerMain.MULTIPLIER_PATTERN::matcher)
             .filter(Matcher::find)
@@ -365,6 +369,7 @@ public class CPlayer {
         }
 
         double n = player.getEffectivePermissions().stream()
+            .filter(PermissionAttachmentInfo::getValue)
             .map(PermissionAttachmentInfo::getPermission)
             .map(CPlayerMain.CHUNK_MULTIPLIER_PATTERN::matcher)
             .filter(Matcher::find)
@@ -436,6 +441,7 @@ public class CPlayer {
         }
 
         int n = player.getEffectivePermissions().stream()
+            .filter(PermissionAttachmentInfo::getValue)
             .map(PermissionAttachmentInfo::getPermission)
             .map(CPlayerMain.DISTANCE_PATTERN::matcher)
             .filter(Matcher::find)

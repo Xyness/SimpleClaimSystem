@@ -955,17 +955,17 @@ public class SimpleClaimSystem extends JavaPlugin {
         for (String key : groupsSection.getKeys(false)) {
             if (!key.equalsIgnoreCase("default")) groups.put(key, getConfig().getString("groups." + key + ".permission"));
             Map<String, Double> settings = new HashMap<>();
-            settings.put("max-claims", groupLimit(key, "max-claims"));
-            settings.put("max-radius-claims", groupLimit(key, "max-radius-claims"));
-            settings.put("teleportation-delay", getConfig().getDouble("groups." + key + ".teleportation-delay"));
-            settings.put("max-members", groupLimit(key, "max-members"));
-            settings.put("claim-cost", getConfig().getDouble("groups." + key + ".claim-cost"));
-            settings.put("claim-cost-multiplier", getConfig().getDouble("groups." + key + ".claim-cost-multiplier"));
-            settings.put("max-chunks-per-claim", groupLimit(key, "max-chunks-per-claim"));
-            settings.put("claim-distance", getConfig().getDouble("groups." + key + ".claim-distance"));
-            settings.put("max-chunks-total", groupLimit(key, "max-chunks-total"));
-            settings.put("chunk-cost", getConfig().getDouble("groups." + key + ".chunk-cost"));
-            settings.put("chunk-cost-multiplier", getConfig().getDouble("groups." + key + ".chunk-cost-multiplier"));
+            settings.put("max-claims", groupSetting(key, "max-claims"));
+            settings.put("max-radius-claims", groupSetting(key, "max-radius-claims"));
+            settings.put("teleportation-delay", groupSetting(key, "teleportation-delay"));
+            settings.put("max-members", groupSetting(key, "max-members"));
+            settings.put("claim-cost", groupSetting(key, "claim-cost"));
+            settings.put("claim-cost-multiplier", groupSetting(key, "claim-cost-multiplier"));
+            settings.put("max-chunks-per-claim", groupSetting(key, "max-chunks-per-claim"));
+            settings.put("claim-distance", groupSetting(key, "claim-distance"));
+            settings.put("max-chunks-total", groupSetting(key, "max-chunks-total"));
+            settings.put("chunk-cost", groupSetting(key, "chunk-cost"));
+            settings.put("chunk-cost-multiplier", groupSetting(key, "chunk-cost-multiplier"));
             groupsSettings.put(key, settings);
         }
         s.setGroups(groups);
@@ -1013,15 +1013,15 @@ public class SimpleClaimSystem extends JavaPlugin {
     }
 
     /**
-     * Reads one of a group's limits. A group that leaves it out takes the default group's:
-     * read as 0, it would mean unlimited.
+     * Reads one of a group's settings. A group that leaves it out takes the default group's:
+     * read as 0, it would win over the other groups and mean unlimited, free, no delay or no distance.
      *
      * @param group the group
-     * @param limit the limit's key
-     * @return the limit, 0 for unlimited
+     * @param setting the setting's key
+     * @return the setting's value
      */
-    private double groupLimit(String group, String limit) {
-        return getConfig().getDouble("groups." + group + "." + limit, getConfig().getDouble("groups.default." + limit));
+    private double groupSetting(String group, String setting) {
+        return getConfig().getDouble("groups." + group + "." + setting, getConfig().getDouble("groups.default." + setting));
     }
 
     /**
@@ -1037,6 +1037,7 @@ public class SimpleClaimSystem extends JavaPlugin {
             if (getConfig().isSet("players." + key + ".max-claims")) settings.put("max-claims", getConfig().getDouble("players." + key + ".max-claims"));
             if (getConfig().isSet("players." + key + ".max-radius-claims")) settings.put("max-radius-claims", getConfig().getDouble("players." + key + ".max-radius-claims"));
             if (getConfig().isSet("players." + key + ".teleportation-delay")) settings.put("teleportation-delay", getConfig().getDouble("players." + key + ".teleportation-delay"));
+            if (getConfig().isSet("players." + key + ".max-members")) settings.put("max-members", getConfig().getDouble("players." + key + ".max-members"));
             if (getConfig().isSet("players." + key + ".claim-cost")) settings.put("claim-cost", getConfig().getDouble("players." + key + ".claim-cost"));
             if (getConfig().isSet("players." + key + ".claim-cost-multiplier")) settings.put("claim-cost-multiplier", getConfig().getDouble("players." + key + ".claim-cost-multiplier"));
             if (getConfig().isSet("players." + key + ".max-chunks-per-claim")) settings.put("max-chunks-per-claim", getConfig().getDouble("players." + key + ".max-chunks-per-claim"));
