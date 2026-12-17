@@ -870,11 +870,11 @@ public class SimpleClaimSystem extends JavaPlugin {
         	BarColor color = BarColor.valueOf(barColor);
         	if(color == null) {
                 info(ChatColor.RED + "Invalid bossbar color, using default color RED.");
-                barColor = "YELLOW";
+                barColor = "RED";
         	}
         } catch (IllegalArgumentException e) {
             info(ChatColor.RED + "Invalid bossbar color, using default color RED.");
-            barColor = "YELLOW";
+            barColor = "RED";
         }
         String barStyle = getConfig().getString("announce-sale.bossbar-settings.style").toUpperCase();
         try {
@@ -955,15 +955,15 @@ public class SimpleClaimSystem extends JavaPlugin {
         for (String key : groupsSection.getKeys(false)) {
             if (!key.equalsIgnoreCase("default")) groups.put(key, getConfig().getString("groups." + key + ".permission"));
             Map<String, Double> settings = new HashMap<>();
-            settings.put("max-claims", getConfig().getDouble("groups." + key + ".max-claims"));
-            settings.put("max-radius-claims", getConfig().getDouble("groups." + key + ".max-radius-claims"));
+            settings.put("max-claims", groupLimit(key, "max-claims"));
+            settings.put("max-radius-claims", groupLimit(key, "max-radius-claims"));
             settings.put("teleportation-delay", getConfig().getDouble("groups." + key + ".teleportation-delay"));
-            settings.put("max-members", getConfig().getDouble("groups." + key + ".max-members"));
+            settings.put("max-members", groupLimit(key, "max-members"));
             settings.put("claim-cost", getConfig().getDouble("groups." + key + ".claim-cost"));
             settings.put("claim-cost-multiplier", getConfig().getDouble("groups." + key + ".claim-cost-multiplier"));
-            settings.put("max-chunks-per-claim", getConfig().getDouble("groups." + key + ".max-chunks-per-claim"));
+            settings.put("max-chunks-per-claim", groupLimit(key, "max-chunks-per-claim"));
             settings.put("claim-distance", getConfig().getDouble("groups." + key + ".claim-distance"));
-            settings.put("max-chunks-total", getConfig().getDouble("groups." + key + ".max-chunks-total"));
+            settings.put("max-chunks-total", groupLimit(key, "max-chunks-total"));
             settings.put("chunk-cost", getConfig().getDouble("groups." + key + ".chunk-cost"));
             settings.put("chunk-cost-multiplier", getConfig().getDouble("groups." + key + ".chunk-cost-multiplier"));
             groupsSettings.put(key, settings);
@@ -1010,6 +1010,18 @@ public class SimpleClaimSystem extends JavaPlugin {
         // Add ignored place blocks
         s.setPlaceBlocksIgnore(getConfig().getStringList("ignored-place-blocks"));
         return status;
+    }
+
+    /**
+     * Reads one of a group's limits. A group that leaves it out takes the default group's:
+     * read as 0, it would mean unlimited.
+     *
+     * @param group the group
+     * @param limit the limit's key
+     * @return the limit, 0 for unlimited
+     */
+    private double groupLimit(String group, String limit) {
+        return getConfig().getDouble("groups." + group + "." + limit, getConfig().getDouble("groups.default." + limit));
     }
 
     /**

@@ -1105,6 +1105,10 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             return;
         }
         if (args[0].equalsIgnoreCase("sell")) {
+            if (!instance.getPlayerMain().checkPermPlayer(player, "scs.command.claim.sell")) {
+            	player.sendMessage(instance.getLanguage().getMessage("cmd-no-permission"));
+                return;
+            }
             if (!instance.getSettings().getBooleanSetting("economy")) {
             	player.sendMessage(instance.getLanguage().getMessage("economy-disabled"));
                 return;
@@ -1824,7 +1828,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                         return;
                     }
                     Set<Chunk> chunks = new HashSet<>();
-                    instance.getMain().getPlayerClaims(playerName).forEach(c -> c.getChunks().forEach(chunk -> chunks.add(chunk)));
+                    instance.getMain().getPlayerClaims(uuid[0]).forEach(c -> c.getChunks().forEach(chunk -> chunks.add(chunk)));
                     instance.getMain().displayChunks(player, new CustomSet<>(chunks), false, true);
             	});
             };

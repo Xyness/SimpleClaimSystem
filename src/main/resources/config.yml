@@ -127,7 +127,7 @@ claim-cost-multiplier: false
 # Same for adding chunk
 chunk-cost-multiplier: false
 
-# Use formatted number for costs (10,000,000 = 10M for example)
+# Use formatted number for costs (10,000,000 = 10m for example)
 use-formatted-number: true
 
 # Settings of announce

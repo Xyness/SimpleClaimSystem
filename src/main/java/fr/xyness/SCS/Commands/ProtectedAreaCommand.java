@@ -852,6 +852,7 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
                 return;
             }
             new AdminGestionClaimMainGui(player,claim,instance);
+            return;
     	}
     	if(args[0].equalsIgnoreCase("bans")) {
     		if(claim == null) {
