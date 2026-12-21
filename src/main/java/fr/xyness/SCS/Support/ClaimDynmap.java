@@ -40,6 +40,17 @@ public class ClaimDynmap {
     }
 
     /**
+     * The marker id of a chunk. One marker set holds the claims of every world, so the id names the world:
+     * the same chunk coordinates in two worlds make two markers, and removing or renaming one leaves the other alone.
+     *
+     * @param chunk The chunk
+     * @return The marker id
+     */
+    private static String markerId(Chunk chunk) {
+        return "chunk_" + chunk.getWorld().getName() + "_" + chunk.getX() + "_" + chunk.getZ();
+    }
+
+    /**
      * Creates an area marker on the Dynmap for given claim.
      *
      * @param claim The claim to be marked
@@ -53,7 +64,7 @@ public class ClaimDynmap {
     	int fillstyle = Integer.parseInt(instance.getSettings().getSetting("dynmap-claim-fill-color"), 16);
     	double opacity = Double.parseDouble(instance.getSettings().getSetting("dynmap-claim-opacity"));
     	claim.getChunks().forEach(chunk -> {
-    		String markerId = "chunk_" + chunk.getX() + "_" + chunk.getZ();
+    		String markerId = markerId(chunk);
     	    AreaMarker existingMarker = markerSet.findAreaMarker(markerId);
     	    if (existingMarker != null) return;
     	    World world = chunk.getWorld();
@@ -86,7 +97,7 @@ public class ClaimDynmap {
     			.replace("%claim-name%", claim.getName())
     			.replace("%owner%", claim.getOwner());
 		claim.getChunks().forEach(chunk -> {
-			String markerId = "chunk_" + chunk.getX() + "_" + chunk.getZ();
+			String markerId = markerId(chunk);
 			AreaMarker marker = markerSet.findAreaMarker(markerId);
 		    if (marker != null) {
 		        marker.setLabel(t);
@@ -102,7 +113,7 @@ public class ClaimDynmap {
 	public void deleteMarker(Set<Chunk> chunks) {
 		if(markerSet == null) return;
 		chunks.forEach(chunk -> {
-			String markerId = "chunk_" + chunk.getX() + "_" + chunk.getZ();
+			String markerId = markerId(chunk);
 		    AreaMarker marker = markerSet.findAreaMarker(markerId);
 		    if (marker != null) {
 		        marker.deleteMarker();
