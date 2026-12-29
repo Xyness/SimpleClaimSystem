@@ -170,6 +170,44 @@ public class ClaimMain {
     	});
     }
 
+    /** Fills the statement's parameters for one claim's row. */
+    private interface ClaimRowBinder {
+    	void bind(PreparedStatement statement, Claim claim) throws SQLException;
+    }
+
+    /**
+     * Runs one statement per claim, all in one transaction: every row is changed or none is.
+     *
+     * @param sql the statement
+     * @param claims the claims, one row each
+     * @param binder fills the statement for a claim
+     */
+    private void updateEachInOneTransaction(String sql, Collection<Claim> claims, ClaimRowBinder binder) throws SQLException {
+    	if (claims.isEmpty()) return;
+    	try (Connection connection = instance.getDataSource().getConnection()) {
+    		connection.setAutoCommit(false);
+    		try (PreparedStatement statement = connection.prepareStatement(sql)) {
+    			for (Claim claim : claims) {
+    				binder.bind(statement, claim);
+    				statement.addBatch();
+    			}
+    			statement.executeBatch();
+    			connection.commit();
+    		} catch (SQLException e) {
+    			connection.rollback();
+    			throw e;
+    		} finally {
+    			connection.setAutoCommit(true);
+    		}
+    	}
+    }
+
+    /** The claims of an owner, as a copy, without adding an empty entry for an owner who has none. */
+    private List<Claim> ownerClaimsCopy(UUID owner) {
+    	CustomSet<Claim> claims = playerClaims.get(owner);
+    	return claims == null ? new ArrayList<>() : new ArrayList<>(claims);
+    }
+
     /**
      * A copy of the default settings of the config, each role its own map: a claim that changes one of them never
      * changes the defaults or another claim.
@@ -3955,18 +3993,11 @@ public class ClaimMain {
             	
 	        	// Update perms
 	            Map<String,LinkedHashMap<String, Boolean>> perms = new HashMap<>(claim.getPermissions());
-	            
-	            // Update settings
-	            playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>()).forEach(c -> {
-	            	c.setPermissions(new HashMap<>(perms));
-	                updateWeatherChunk(c);
-	                updateFlyChunk(c);
-	            });
 	        	
 	        	// Build the perms string
 		        String permissions = serializePermissions(perms);
 	            
-	            // Update database
+	            // The database first (one statement for all the owner's claims), then the claims in use
 	            try (Connection connection = instance.getDataSource().getConnection()) {
 	                String updateQuery = "UPDATE scs_claims_1 SET permissions = ? WHERE owner_uuid = ?";
 	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
@@ -3974,6 +4005,11 @@ public class ClaimMain {
 	                    preparedStatement.setString(2, uuid.toString());
 	                    preparedStatement.executeUpdate();
 	                }
+	                ownerClaimsCopy(uuid).forEach(c -> {
+	                	c.setPermissions(new HashMap<>(perms));
+	                    updateWeatherChunk(c);
+	                    updateFlyChunk(c);
+	                });
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to apply settings to all claims in database: " + e.getMessage());
@@ -4097,26 +4133,26 @@ public class ClaimMain {
             	UUID uuid = owner.equals("*") ? SERVER_UUID : instance.getPlayerMain().getPlayerUUID(owner);
             	String uuid_string = uuid.toString();
 	            UUID targetUUID = instance.getPlayerMain().getPlayerUUID(name);
+	            if (targetUUID == null) return false;
 	            
-	            // Add banned and remove member
-	            playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>()).forEach(claim -> {
-	            	claim.addBan(targetUUID);
-	            	claim.removeMember(targetUUID);
-	            });
-	
-		        // Update database
-	            try (Connection connection = instance.getDataSource().getConnection()) {
-	                String updateQuery = "UPDATE scs_claims_1 SET bans = ?, members = ? WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-	                    for (Claim claim : playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>())) {
-	                        preparedStatement.setString(1, getBanString(claim));
-	                        preparedStatement.setString(2, getMemberString(claim));
-	                        preparedStatement.setString(3, uuid_string);
-	                        preparedStatement.setString(4, claim.getName());
-	                        preparedStatement.addBatch();
-	                    }
-	                    preparedStatement.executeBatch();
-	                }
+	            // The database first, every claim in one transaction, from copies: when it fails, no claim changes
+	            List<Claim> claims = ownerClaimsCopy(uuid);
+	            try {
+	                updateEachInOneTransaction("UPDATE scs_claims_1 SET bans = ?, members = ? WHERE owner_uuid = ? AND claim_name = ?", claims, (preparedStatement, claim) -> {
+	                    Set<UUID> bans = new HashSet<>(claim.getBans());
+	                    bans.add(targetUUID);
+	                    Set<UUID> members = new HashSet<>(claim.getMembers());
+	                    members.remove(targetUUID);
+	                    preparedStatement.setString(1, joinUUIDs(bans));
+	                    preparedStatement.setString(2, joinUUIDs(members));
+	                    preparedStatement.setString(3, uuid_string);
+	                    preparedStatement.setString(4, claim.getName());
+	                });
+	                // Then the claims in use: banned, and no longer a member
+	                claims.forEach(claim -> {
+	                	claim.addBan(targetUUID);
+	                	claim.removeMember(targetUUID);
+	                });
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to add ban to all claims in database: " + e.getMessage());
@@ -4146,21 +4182,19 @@ public class ClaimMain {
             	UUID uuid = owner.equals("*") ? SERVER_UUID : instance.getPlayerMain().getPlayerUUID(owner);
             	String uuid_string = uuid.toString();
 	            UUID targetUUID = instance.getPlayerMain().getPlayerUUID(name);
+	            if (targetUUID == null) return false;
 
-		        playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>()).forEach(claim -> claim.removeBan(targetUUID));
-	            
-	            // Updata database
-	            try (Connection connection = instance.getDataSource().getConnection()) {
-	                String updateQuery = "UPDATE scs_claims_1 SET bans = ? WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-	                	for (Claim claim : playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>())) {
-	                        preparedStatement.setString(1, getBanString(claim));
-	                        preparedStatement.setString(2, uuid_string);
-	                        preparedStatement.setString(3, claim.getName());
-	                        preparedStatement.addBatch();
-	                    }
-	                    preparedStatement.executeBatch();
-	                }
+	            // The database first, every claim in one transaction, from copies: when it fails, no claim changes
+	            List<Claim> claims = ownerClaimsCopy(uuid);
+	            try {
+	                updateEachInOneTransaction("UPDATE scs_claims_1 SET bans = ? WHERE owner_uuid = ? AND claim_name = ?", claims, (preparedStatement, claim) -> {
+	                    Set<UUID> bans = new HashSet<>(claim.getBans());
+	                    bans.remove(targetUUID);
+	                    preparedStatement.setString(1, joinUUIDs(bans));
+	                    preparedStatement.setString(2, uuid_string);
+	                    preparedStatement.setString(3, claim.getName());
+	                });
+	                claims.forEach(claim -> claim.removeBan(targetUUID));
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to remove ban from all claims in database: " + e.getMessage());
@@ -4234,22 +4268,19 @@ public class ClaimMain {
             	UUID uuid = owner.equals("*") ? SERVER_UUID : instance.getPlayerMain().getPlayerUUID(owner);
             	String uuid_string = uuid.toString();
 	            UUID targetUUID = instance.getPlayerMain().getPlayerUUID(name);
+	            if (targetUUID == null) return false;
 	            
-	            // Remove member
-		        playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>()).forEach(claim -> claim.addMember(targetUUID));
-	
-	            // Update database
-	            try (Connection connection = instance.getDataSource().getConnection()) {
-	                String updateQuery = "UPDATE scs_claims_1 SET members = ? WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-	                	for (Claim claim : playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>())) {
-	                        preparedStatement.setString(1, getMemberString(claim));
-	                        preparedStatement.setString(2, uuid_string);
-	                        preparedStatement.setString(3, claim.getName());
-	                        preparedStatement.addBatch();
-	                    }
-	                    preparedStatement.executeBatch();
-	                }
+	            // The database first, every claim in one transaction, from copies: when it fails, no claim changes
+	            List<Claim> claims = ownerClaimsCopy(uuid);
+	            try {
+	                updateEachInOneTransaction("UPDATE scs_claims_1 SET members = ? WHERE owner_uuid = ? AND claim_name = ?", claims, (preparedStatement, claim) -> {
+	                    Set<UUID> members = new HashSet<>(claim.getMembers());
+	                    members.add(targetUUID);
+	                    preparedStatement.setString(1, joinUUIDs(members));
+	                    preparedStatement.setString(2, uuid_string);
+	                    preparedStatement.setString(3, claim.getName());
+	                });
+	                claims.forEach(claim -> claim.addMember(targetUUID));
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to add member to all claims in database: " + e.getMessage());
@@ -4322,20 +4353,19 @@ public class ClaimMain {
             	UUID uuid = owner.equals("*") ? SERVER_UUID : instance.getPlayerMain().getPlayerUUID(owner);
             	String uuid_string = uuid.toString();
 	            UUID targetUUID = instance.getPlayerMain().getPlayerUUID(name);
-	            playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>()).forEach(claim -> claim.removeMember(targetUUID));
+	            if (targetUUID == null) return false;
 	            
-	            // Update database
-	            try (Connection connection = instance.getDataSource().getConnection()) {
-	                String updateQuery = "UPDATE scs_claims_1 SET Members = ? WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-	                	for (Claim claim : playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>())) {
-	                        preparedStatement.setString(1, getMemberString(claim));
-	                        preparedStatement.setString(2, uuid_string);
-	                        preparedStatement.setString(3, claim.getName());
-	                        preparedStatement.addBatch();
-	                    }
-	                    preparedStatement.executeBatch();
-	                }
+	            // The database first, every claim in one transaction, from copies: when it fails, no claim changes
+	            List<Claim> claims = ownerClaimsCopy(uuid);
+	            try {
+	                updateEachInOneTransaction("UPDATE scs_claims_1 SET Members = ? WHERE owner_uuid = ? AND claim_name = ?", claims, (preparedStatement, claim) -> {
+	                    Set<UUID> members = new HashSet<>(claim.getMembers());
+	                    members.remove(targetUUID);
+	                    preparedStatement.setString(1, joinUUIDs(members));
+	                    preparedStatement.setString(2, uuid_string);
+	                    preparedStatement.setString(3, claim.getName());
+	                });
+	                claims.forEach(claim -> claim.removeMember(targetUUID));
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to remove member from all claims in database: " + e.getMessage());
@@ -4710,13 +4740,7 @@ public class ClaimMain {
 	            // Get uuid of the owner
 	        	UUID uuid = owner.equals("*") ? SERVER_UUID : instance.getPlayerMain().getPlayerUUID(owner);
 
-	        	// Update perms
-	            playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>()).forEach(c -> {
-	            	c.setPermissions(new HashMap<>(perm));
-	                updateWeatherChunk(c);
-	                updateFlyChunk(c);
-	            });
-	            
+	            // The database first (one statement), then the claims in use
 	            try (Connection connection = instance.getDataSource().getConnection()) {
 	                String updateQuery = "UPDATE scs_claims_1 SET permissions = ? WHERE owner_uuid = ?";
 	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
@@ -4724,6 +4748,11 @@ public class ClaimMain {
 	                    preparedStatement.setString(2, uuid.toString());
 	                    preparedStatement.executeUpdate();
 	                }
+	                ownerClaimsCopy(uuid).forEach(c -> {
+	                	c.setPermissions(new HashMap<>(perm));
+	                    updateWeatherChunk(c);
+	                    updateFlyChunk(c);
+	                });
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to reset all owner claims settings in database: " + e.getMessage());
@@ -4754,13 +4783,7 @@ public class ClaimMain {
 	        	String defaultValue = instance.getSettings().getDefaultValuesCode("all");
 	        	Map<String,LinkedHashMap<String,Boolean>> perm = new HashMap<>(instance.getSettings().getDefaultValues());
 	        	
-	        	// Update perms
-	            claim.setPermissions(perm);
-	            
-	            // Update weather and fly
-                updateWeatherChunk(claim);
-                updateFlyChunk(claim);
-	            
+	            // The database first, then the claim in use
 	            try (Connection connection = instance.getDataSource().getConnection()) {
 	                String updateQuery = "UPDATE scs_claims_1 SET Permissions = ? WHERE owner_uuid = ? AND claim_name = ?";
 	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
@@ -4769,6 +4792,9 @@ public class ClaimMain {
 	                    preparedStatement.setString(3, claim.getName());
 	                    preparedStatement.executeUpdate();
 	                }
+	                claim.setPermissions(perm);
+	                updateWeatherChunk(claim);
+	                updateFlyChunk(claim);
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to reset claim settings in database: " + e.getMessage());
@@ -4793,14 +4819,7 @@ public class ClaimMain {
             try {
 	        	String defaultValue = instance.getSettings().getDefaultValuesCode("all");
 	        	Map<String,LinkedHashMap<String,Boolean>> perm = new HashMap<>(instance.getSettings().getDefaultValues());
-	            listClaims.values().forEach(c -> {
-	            	if(!c.getUUID().equals(SERVER_UUID)) {
-	                    c.setPermissions(new HashMap<>(perm));
-	    	            // Update weather and fly
-	                    updateWeatherChunk(c);
-	                    updateFlyChunk(c);
-	            	}
-	            });
+	            // The database first (one statement), then the claims in use
 	            try (Connection connection = instance.getDataSource().getConnection()) {
 	                String updateQuery = "UPDATE scs_claims_1 SET permissions = ? WHERE owner_uuid <> ?";
 	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
@@ -4808,6 +4827,13 @@ public class ClaimMain {
 	                    preparedStatement.setString(2, SERVER_UUID.toString());
 	                    preparedStatement.executeUpdate();
 	                }
+	                listClaims.values().forEach(c -> {
+	                	if(!c.getUUID().equals(SERVER_UUID)) {
+	                        c.setPermissions(new HashMap<>(perm));
+	                        updateWeatherChunk(c);
+	                        updateFlyChunk(c);
+	                	}
+	                });
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to reset all player claims settings in database: " + e.getMessage());
