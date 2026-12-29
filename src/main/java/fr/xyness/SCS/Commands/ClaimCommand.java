@@ -70,9 +70,23 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
     /** A map of players currently in the process of adding a chunk. */
     public static Map<Player, String> isOnAdd = new ConcurrentHashMap<>();
     
-    /** A map of invitations */
-    public static Map<Player, Map<Player,String>> invitations = new HashMap<>();
-    public static Map<Player, Map<Player,LocalDateTime>> invitationsTime = new HashMap<>();
+    /** A map of invitations (changed from the server thread and from the expiry tasks: concurrent maps) */
+    public static Map<Player, Map<Player,String>> invitations = new ConcurrentHashMap<>();
+    public static Map<Player, Map<Player,LocalDateTime>> invitationsTime = new ConcurrentHashMap<>();
+
+    /**
+     * Forgets the invitations a player sent or received (they left): the maps held them until the server stopped.
+     *
+     * @param player the player who left
+     */
+    public static void forgetInvitations(Player player) {
+    	invitations.remove(player);
+    	invitationsTime.remove(player);
+    	invitations.values().forEach(m -> m.remove(player));
+    	invitationsTime.values().forEach(m -> m.remove(player));
+    	invitations.values().removeIf(Map::isEmpty);
+    	invitationsTime.values().removeIf(Map::isEmpty);
+    }
 	
     /** Instance of SimpleClaimSystem */
     private SimpleClaimSystem instance;
@@ -728,9 +742,9 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                         player.sendMessage(message);
                         return;
                 	}
-                	invitations.computeIfAbsent(player, k -> new HashMap<>()).put(target, "*");
+                	invitations.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, "*");
                 	LocalDateTime date = LocalDateTime.now();
-                	invitationsTime.computeIfAbsent(player, k -> new HashMap<>()).put(target, date);
+                	invitationsTime.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, date);
                 	player.sendMessage(instance.getLanguage().getMessage("player-invite-other").replace("%player%", targetName));
                     TextComponent message = new TextComponent(instance.getLanguage().getMessage("player-invite-other-player").replace("%sender%", playerName).replace("%claim-name%", instance.getLanguage().getMessage("player-invitation-all-their-claims"))+" ");
                     TextComponent acceptButton = new TextComponent(instance.getLanguage().getMessage("player-invite-accept-button"));
@@ -851,9 +865,9 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                     player.sendMessage(message);
                     return;
             	}
-            	invitations.computeIfAbsent(player, k -> new HashMap<>()).put(target, claim.getName());
+            	invitations.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, claim.getName());
             	LocalDateTime date = LocalDateTime.now();
-            	invitationsTime.computeIfAbsent(player, k -> new HashMap<>()).put(target, date);
+            	invitationsTime.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, date);
             	player.sendMessage(instance.getLanguage().getMessage("player-invite-other").replace("%player%", targetName));
                 TextComponent message = new TextComponent(instance.getLanguage().getMessage("player-invite-other-player").replace("%sender%", playerName).replace("%claim-name%", claim.getName()));
                 TextComponent acceptButton = new TextComponent(instance.getLanguage().getMessage("player-invite-accept-button"));
@@ -1716,9 +1730,9 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                     player.sendMessage(message);
                     return;
             	}
-            	invitations.computeIfAbsent(player, k -> new HashMap<>()).put(target, claim.getName());
+            	invitations.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, claim.getName());
             	LocalDateTime date = LocalDateTime.now();
-            	invitationsTime.computeIfAbsent(player, k -> new HashMap<>()).put(target, date);
+            	invitationsTime.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, date);
             	player.sendMessage(instance.getLanguage().getMessage("player-invite-other").replace("%player%", targetName));
                 TextComponent message = new TextComponent(instance.getLanguage().getMessage("player-invite-other-player").replace("%sender%", playerName).replace("%claim-name%", claim.getName())+" ");
                 TextComponent acceptButton = new TextComponent(instance.getLanguage().getMessage("player-invite-accept-button"));

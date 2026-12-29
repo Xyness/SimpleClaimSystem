@@ -108,6 +108,11 @@ public class ClaimEventsEnterLeave implements Listener {
         instance.getPlayerMain().removeCPlayer(player.getUniqueId());
         instance.getMain().clearDataForPlayer(player);
         instance.getBossBars().removePlayer(player);
+        // What waited for this player: invitations, confirmations
+        fr.xyness.SCS.Commands.ClaimCommand.forgetInvitations(player);
+        fr.xyness.SCS.Commands.ClaimCommand.isOnCreate.remove(player);
+        fr.xyness.SCS.Commands.ClaimCommand.isOnAdd.remove(player);
+        fr.xyness.SCS.Commands.UnclaimCommand.isOnDelete.remove(player);
     }
     
     /**

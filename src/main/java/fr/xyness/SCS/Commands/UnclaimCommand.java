@@ -27,7 +27,7 @@ import fr.xyness.SCS.Types.WorldMode;
 public class UnclaimCommand implements CommandExecutor, TabCompleter {
 
     /** A map of players currently in the process of deleting a claim. */
-    public static Map<Player, String> isOnDelete = new HashMap<>();
+    public static Map<Player, String> isOnDelete = new java.util.concurrent.ConcurrentHashMap<>();
 	
     /** Instance of SimpleClaimSystem */
     private SimpleClaimSystem instance;
