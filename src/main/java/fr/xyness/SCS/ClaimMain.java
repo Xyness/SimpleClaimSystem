@@ -98,6 +98,12 @@ public class ClaimMain {
     /** Chunks being paid for right now ("world;x;z"): a second player cannot pay for one of them meanwhile. */
     private final Set<String> reservedChunks = new HashSet<>();
 
+    /** True while the claims could not be read since the start: every chunk counts as claimed meanwhile. */
+    private volatile boolean claimsLocked = false;
+
+    /** The number of claims the last load could not read (their chunks are protected, see {@link #newLockedClaim}). */
+    private volatile int unreadableClaims = 0;
+
     /** Claims being bought right now: one purchase at a time per claim. */
     private final Set<Claim> salesInProgress = ConcurrentHashMap.newKeySet();
 
@@ -2208,7 +2214,80 @@ public class ClaimMain {
      * Loads the claims from the database, when the plugin starts.
      */
     public void loadClaims() {
-    	installClaims(readClaims(true).maps());
+    	ReadClaims read = readClaims(true);
+    	if (read.complete()) {
+    		installClaims(read.maps());
+    		return;
+    	}
+    	// Never open: a database that does not answer at the start left every claim unprotected for the whole
+    	// session, and their chunks free to claim again. Every chunk counts as claimed until the claims are read.
+    	installClaims(new ClaimMaps(new LockedClaimMap(newLockedClaim("locked"), w -> instance.getSettings().getWorldMode(w) != WorldMode.DISABLED),
+    			new ConcurrentHashMap<>(), new ConcurrentHashMap<>()));
+    	claimsLocked = true;
+    	instance.getLogger().severe("The claims could not be read from the database: every chunk is protected and nothing can be claimed until they are. Trying again every 10 seconds.");
+    	scheduleClaimsRetry();
+    }
+
+    /**
+     * Whether the claims could not be read at the start and are still not: every chunk counts as claimed meanwhile.
+     *
+     * @return true while the claims are locked
+     */
+    public boolean isClaimsLocked() {
+    	return claimsLocked;
+    }
+
+    /**
+     * The number of claims the last load could not read: their chunks are protected, the claims cannot be used.
+     *
+     * @return that number
+     */
+    public int getUnreadableClaimsCount() {
+    	return unreadableClaims;
+    }
+
+    /**
+     * Reads the claims again in 10 seconds, as long as they could not be read since the start.
+     */
+    private void scheduleClaimsRetry() {
+    	instance.executeAsyncLater(() -> {
+    		if (!claimsLocked || !instance.isEnabled()) return;
+    		Reloaded reloaded;
+    		try {
+    			reloaded = reloadClaims(null);
+    		} catch (Throwable t) {
+    			instance.getLogger().severe("The claims could not be read again: " + t);
+    			reloaded = new Reloaded(false, null);
+    		}
+    		if (!reloaded.read()) {
+    			scheduleClaimsRetry();
+    			return;
+    		}
+    		instance.getLogger().info("The claims could be read: they are protected as usual again.");
+    		for (Player p : Bukkit.getOnlinePlayers()) {
+    			CPlayer cPlayer = instance.getPlayerMain().getCPlayer(p.getUniqueId());
+    			if (cPlayer != null) cPlayer.setClaimsCount(getPlayerClaimsCount(p.getUniqueId()));
+    			instance.executeEntitySync(p, () -> instance.getBossBars().activeBossBar(p, p.getLocation().getChunk()));
+    		}
+    	}, 10000);
+    }
+
+    /**
+     * A claim of the server that allows nothing to anyone without a bypass, and that no owner list holds: the
+     * claim every chunk belongs to while the claims are locked, or the one that keeps the chunks of an unreadable
+     * claim protected.
+     *
+     * @param name its name
+     * @return the claim
+     */
+    private Claim newLockedClaim(String name) {
+    	Map<String, LinkedHashMap<String, Boolean>> perms = new HashMap<>();
+    	instance.getSettings().getDefaultValues().forEach((role, values) -> {
+    		LinkedHashMap<String, Boolean> none = new LinkedHashMap<>();
+    		values.keySet().forEach(k -> none.put(k, false));
+    		perms.put(role, none);
+    	});
+    	return new Claim(SERVER_UUID, new CustomSet<>(), "*", new CustomSet<>(), null, name, "", perms, false, 0, new CustomSet<>(), 0);
     }
 
     /** What a reload of the claims did: whether they were read, and the database it replaced (null if none). */
@@ -2266,6 +2345,7 @@ public class ClaimMain {
     		ReadClaims read = readClaims(false);
     		if (!read.complete()) return new Reloaded(false, null);
     		installClaims(read.maps());
+    		claimsLocked = false;
     		swapped = true;
     		return new Reloaded(true, previous);
     	} finally {
@@ -2337,6 +2417,87 @@ public class ClaimMain {
 
     	// Enable bossbar
     	if (bossBars) instance.getBossBars().activateBossBar(chunks);
+    }
+
+    /**
+     * Reads a claim's settings as the database stores them ("natural:0101...;visitors:...;members:..."), by
+     * position in the order of the config.
+     *
+     * @param stored the stored settings
+     * @return the settings by role, or null if a role is missing or does not have a value for each setting
+     */
+    private Map<String, LinkedHashMap<String, Boolean>> parsePermissions(String stored) {
+    	return parsePermissions(stored, false);
+    }
+
+    /**
+     * Reads a claim's settings as the database stores them.
+     *
+     * @param stored the stored settings
+     * @param lenient whether a missing role or value takes its default value (else the answer is null)
+     * @return the settings by role
+     */
+    private Map<String, LinkedHashMap<String, Boolean>> parsePermissions(String stored, boolean lenient) {
+    	Map<String, String> byRole = new HashMap<>();
+    	if (stored != null) {
+    		for (String part : stored.split(";")) {
+    			String[] kv = part.split(":");
+    			if (kv.length == 2) byRole.put(kv[0], kv[1]);
+    		}
+    	}
+    	Map<String, LinkedHashMap<String, Boolean>> perms = new HashMap<>();
+    	for (Map.Entry<String, LinkedHashMap<String, Boolean>> role : instance.getSettings().getDefaultValues().entrySet()) {
+    		String bits = byRole.get(role.getKey());
+    		if (bits == null && !lenient) return null;
+    		LinkedHashMap<String, Boolean> values = new LinkedHashMap<>();
+    		int index = 0;
+    		for (Map.Entry<String, Boolean> setting : role.getValue().entrySet()) {
+    			if (bits != null && index < bits.length()) {
+    				values.put(setting.getKey(), bits.charAt(index) == '1');
+    			} else {
+    				if (!lenient) return null;
+    				values.put(setting.getKey(), setting.getValue());
+    			}
+    			index++;
+    		}
+    		perms.put(role.getKey(), values);
+    	}
+    	return perms;
+    }
+
+    /**
+     * Keeps the chunks of a claim whose row could not be read protected: they belong to a locked claim that allows
+     * nothing and that no owner list holds, until the row is fixed and the claims read again.
+     *
+     * @param row the row, at the claim
+     * @param maps the claims being read
+     * @param error what went wrong
+     */
+    private void quarantineClaim(ResultSet row, ClaimMaps maps, Exception error) {
+    	String rowId = "?";
+    	try {
+    		rowId = String.valueOf(row.getInt("id"));
+    		World world = Bukkit.getWorld(row.getString("world_name"));
+    		byte[] data = Base64.getDecoder().decode(row.getString("chunks"));
+    		Claim locked = newLockedClaim("unreadable-" + rowId);
+    		Set<Chunk> chunks = new CustomSet<>();
+    		if (world != null) {
+    			try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(data))) {
+    				while (true) {
+    					try {
+    						chunks.add(chunkAt(world, in.readInt(), in.readInt()));
+    					} catch (EOFException e) {
+    						break;
+    					}
+    				}
+    			}
+    		}
+    		locked.setChunks(chunks);
+    		chunks.forEach(c -> maps.byChunk().put(c, locked));
+    		instance.getLogger().severe("The claim of row id " + rowId + " could not be read (" + error + "): its " + chunks.size() + " chunks are protected, the claim cannot be used until the row is fixed.");
+    	} catch (Exception e) {
+    		instance.getLogger().severe("The claim of row id " + rowId + " could not be read (" + error + "), nor its chunks (" + e + "): they are not protected.");
+    	}
     }
 
     /**
@@ -2523,9 +2684,13 @@ public class ClaimMain {
         } catch (SQLException e) {
             instance.getLogger().severe("Failed to get database connection for claim permission update: " + e.getMessage());
             e.printStackTrace();
+        } catch (RuntimeException e) {
+            // The claims are still read below, each row on its own
+            instance.getLogger().severe("Failed to update claim permissions during load: " + e);
         }
 
         int[] i = {0};
+        int[] unreadable = {0};
         int max_i = 0;
         int protected_areas_count = 0;
         // While the claims are read in bulk, their boss bars wait: each online player's is set once at the end of a
@@ -2536,6 +2701,7 @@ public class ClaimMain {
                 try (ResultSet resultSet = preparedStatement.executeQuery()) {
                     while (resultSet.next()) {
                         max_i++;
+                        try {
 
                         // General data
                         String uuid_string = resultSet.getString("owner_uuid");
@@ -2592,32 +2758,14 @@ public class ClaimMain {
                             }
                         }
 
-                        // Permissions data
-                        Map<String,LinkedHashMap<String, Boolean>> perms = new HashMap<>();
-                        parts = permissions.split(";");
-                        if(parts.length != 3) {
-                        	instance.info("Error when loading perms, id claim: " + String.valueOf(id));
-                        	continue;
+                        // Permissions data: what the row says, the default value for what it does not say. A
+                        // claim with incomplete settings used to be left out (unprotected), or stopped the plugin.
+                        Map<String,LinkedHashMap<String, Boolean>> parsedPerms = parsePermissions(permissions);
+                        if (parsedPerms == null) {
+                        	instance.info("Incomplete settings, default values used for the missing ones, id claim: " + String.valueOf(id));
+                        	parsedPerms = parsePermissions(permissions, true);
                         }
-                        Map<String,String> permList = new HashMap<>();
-                        for(String s : parts) {
-                        	String[] parts2 = s.split(":");
-                        	if(parts2.length != 2) continue;
-                        	permList.put(parts2[0], parts2[1]);
-                        }
-                        
-                        for (Map.Entry<String, String> entry : permList.entrySet()) {
-                        	String key = entry.getKey();
-                        	String perm = entry.getValue();
-                            int count_i = 0;
-                            LinkedHashMap<String, Boolean> perm_value = new LinkedHashMap<>();
-                            for (String perm_key : instance.getSettings().getDefaultValues().get(key).keySet()) {
-                                char currentChar = perm.charAt(count_i);
-                                count_i++;
-                                perm_value.put(perm_key, currentChar == '1');
-                            }
-                            perms.put(key, perm_value);
-                        }
+                        final Map<String,LinkedHashMap<String, Boolean>> perms = parsedPerms;
 
                         // Economy data
                         boolean sale = resultSet.getBoolean("for_sale");
@@ -2664,6 +2812,11 @@ public class ClaimMain {
                         }
                         i[0]++;
                         addClaim(build.apply(world), maps.byChunk(), maps.byOwner(), starting, false);
+                        } catch (Exception rowError) {
+                        	// One unreadable row never stops the load nor leaves its chunks open
+                        	unreadable[0]++;
+                        	quarantineClaim(resultSet, maps, rowError);
+                        }
                     }
                 }
             } catch (SQLException e) {
@@ -2683,6 +2836,10 @@ public class ClaimMain {
         	return new ReadClaims(maps, false);
         }
         instance.getLogger().info("Loaded " + getNumberSeparate(String.valueOf(i[0])) + "/" + getNumberSeparate(String.valueOf(max_i)) + " claims (" + getNumberSeparate(String.valueOf(protected_areas_count)) + " protected areas)");
+        if (complete) unreadableClaims = unreadable[0];
+        if (unreadable[0] > 0) {
+        	instance.getLogger().severe(getNumberSeparate(String.valueOf(unreadable[0])) + " claims could not be read: their chunks are protected, but they cannot be used until their rows are fixed (see above).");
+        }
         if (!maps.pending().isEmpty()) {
         	maps.pending().forEach((worldName, claims) -> instance.getLogger().warning(getNumberSeparate(String.valueOf(claims.size()))
         			+ " claims are in the world '" + worldName + "', which is not loaded: they will be loaded with it."));

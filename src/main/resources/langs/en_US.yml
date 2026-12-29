@@ -1021,4 +1021,6 @@ transfer-confirm: "§eThis copies the claims and players of the local file stora
 transfer-destination-not-empty: "§cTransfer refused: the MySQL table §f%table%§c already has data. Nothing was changed."
 transfer-source-unreadable: "§cTransfer refused: the local file storage.db could not be read. Nothing was changed."
 transfer-done: "§a%claims% claims and %players% players copied to the MySQL database, reloading.."
+claims-locked-admin: "§c[SimpleClaimSystem] The claims could not be read from the database: every chunk is protected and nothing can be claimed until they are (see the console)."
+claims-unreadable-admin: "§c[SimpleClaimSystem] %count% claims could not be read: their chunks are protected, but they cannot be used until their rows are fixed (see the console)."
 

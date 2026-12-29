@@ -58,6 +58,14 @@ public class ClaimEventsEnterLeave implements Listener {
         Player player = event.getPlayer();
         instance.getPlayerMain().addPlayerPermSetting(player);
         instance.getPlayerMain().checkPlayer(player);
+        if (player.hasPermission("scs.admin")) {
+        	// The claims that could not be read: said to the admins, not only in the console
+        	if (instance.getMain().isClaimsLocked()) {
+        		player.sendMessage(instance.getLanguage().getMessage("claims-locked-admin"));
+        	} else if (instance.getMain().getUnreadableClaimsCount() > 0) {
+        		player.sendMessage(instance.getLanguage().getMessage("claims-unreadable-admin").replace("%count%", String.valueOf(instance.getMain().getUnreadableClaimsCount())));
+        	}
+        }
         if (player.hasPermission("scs.admin") && instance.getSettings().getBooleanSetting("check-for-updates")
         		&& instance.getSettings().getBooleanSetting("updates-notifications")) {
         	instance.checkForUpdatesAsync().thenAccept(update -> {
