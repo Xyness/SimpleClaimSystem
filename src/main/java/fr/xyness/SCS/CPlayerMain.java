@@ -12,6 +12,7 @@ import java.sql.SQLException;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -52,6 +53,9 @@ public class CPlayerMain {
 
     /** A map of players name to players uuid instances */
     private Map<String, UUID> playersUUID = new ConcurrentHashMap<>();
+
+    /** The same, by name in lower case: a name is found in one step, whatever its case (the whole map was searched) */
+    private Map<String, UUID> playersUUIDLower = new ConcurrentHashMap<>();
 
     /** A set of players in DB */
     private Set<UUID> playersRegistered = ConcurrentHashMap.newKeySet();
@@ -154,6 +158,7 @@ public class CPlayerMain {
             	playersRegistered.add(uuid);
                 playersName.put(uuid, playerName);
                 playersUUID.put(playerName, uuid);
+                playersUUIDLower.put(playerName.toLowerCase(Locale.ROOT), uuid);
 
                 String uuid_mojang;
                 String textures;
@@ -206,8 +211,10 @@ public class CPlayerMain {
             if (!oldName.equals(playerName)) {
                 instance.getLogger().info(oldName + " changed their name to " + playerName + " (" + uuid.toString() + "), new name saved.");
                 playersUUID.remove(oldName);
+                playersUUIDLower.remove(oldName.toLowerCase(Locale.ROOT), uuid);
                 playersName.put(uuid, playerName);
                 playersUUID.put(playerName, uuid);
+                playersUUIDLower.put(playerName.toLowerCase(Locale.ROOT), uuid);
 
                 CustomSet<Claim> claims = instance.getMain().getPlayerClaims(uuid);
                 claims.forEach(c -> {
@@ -342,6 +349,7 @@ public class CPlayerMain {
                     	playersHashedTexture.put(playerName, textures);
                     	playersName.put(uuid, playerName);
                     	playersUUID.put(playerName, uuid);
+                    	playersUUIDLower.put(playerName.toLowerCase(Locale.ROOT), uuid);
                     	playersRegistered.add(uuid);
                     	i++;
                     }
@@ -699,11 +707,7 @@ public class CPlayerMain {
     public UUID getPlayerUUID(String targetName) {
         if (targetName == null) return null;
 
-        UUID uuid = playersUUID.entrySet().stream()
-                .filter(entry -> entry.getKey().equalsIgnoreCase(targetName))
-                .map(Map.Entry::getValue)
-                .findFirst()
-                .orElse(null);
+        UUID uuid = playersUUIDLower.get(targetName.toLowerCase(Locale.ROOT));
 
         return uuid != null ? uuid : Bukkit.getOfflinePlayer(targetName).getUniqueId();
     }

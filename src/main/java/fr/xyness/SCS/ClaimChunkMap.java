@@ -8,7 +8,7 @@ import org.bukkit.Chunk;
 import fr.xyness.SCS.Types.Claim;
 
 /**
- * Chunk-keyed claim map that also maintains a parallel coordinate index ("world;x;z").
+ * Chunk-keyed claim map that also maintains a parallel coordinate index (world name, x, z).
  * This lets claims be looked up by coordinates without touching the chunk system,
  * so lookups are safe from any thread (including off the region thread on Folia).
  */
@@ -16,11 +16,17 @@ class ClaimChunkMap extends ConcurrentHashMap<Chunk, Claim> {
 
     private static final long serialVersionUID = 1L;
 
-    /** Parallel index: "world;x;z" -> claim. */
-    private final Map<String, Claim> byCoords = new ConcurrentHashMap<>();
+    /**
+     * A chunk's place, as the key of the index. A record and not a "world;x;z" string: a lookup (several per event)
+     * no longer builds a string and hashes its characters, the world name's hash is kept by the name itself.
+     */
+    private record CoordKey(String world, int x, int z) {}
 
-    private static String coordKey(String world, int x, int z) {
-        return world + ";" + x + ";" + z;
+    /** Parallel index: (world, x, z) -> claim. */
+    private final Map<CoordKey, Claim> byCoords = new ConcurrentHashMap<>();
+
+    private static CoordKey coordKey(String world, int x, int z) {
+        return new CoordKey(world, x, z);
     }
 
     @Override
