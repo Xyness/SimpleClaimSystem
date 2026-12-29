@@ -32,8 +32,44 @@ permissions:
     description: Basic claim command
     default: true
   scs.command.claim.*:
-    description: Basic claim command
+    description: All the /claim subcommands of a player (not /claim see for other players)
     default: true
+    children:
+      scs.command.claim.accept: true
+      scs.command.claim.add: true
+      scs.command.claim.addchunk: true
+      scs.command.claim.autoaddchunk: true
+      scs.command.claim.autoclaim: true
+      scs.command.claim.autodelchunk: true
+      scs.command.claim.autofly: true
+      scs.command.claim.automap: true
+      scs.command.claim.autounclaim: true
+      scs.command.claim.ban: true
+      scs.command.claim.bans: true
+      scs.command.claim.buy: true
+      scs.command.claim.cancelinv: true
+      scs.command.claim.chat: true
+      scs.command.claim.chunks: true
+      scs.command.claim.delchunk: true
+      scs.command.claim.deny: true
+      scs.command.claim.fly: true
+      scs.command.claim.kick: true
+      scs.command.claim.list: true
+      scs.command.claim.main: true
+      scs.command.claim.map: true
+      scs.command.claim.members: true
+      scs.command.claim.merge: true
+      scs.command.claim.owner: true
+      scs.command.claim.radius: true
+      scs.command.claim.remove: true
+      scs.command.claim.see: true
+      scs.command.claim.sell: true
+      scs.command.claim.setdesc: true
+      scs.command.claim.setname: true
+      scs.command.claim.setspawn: true
+      scs.command.claim.settings: true
+      scs.command.claim.tp: true
+      scs.command.claim.unban: true
   scs.command.unclaim:
     description: Unclaim your territory
     default: true
