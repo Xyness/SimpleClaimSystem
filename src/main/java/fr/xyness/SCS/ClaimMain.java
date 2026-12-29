@@ -3672,6 +3672,11 @@ public class ClaimMain {
         return "";
     }
     
+    /** UUIDs as the database keeps them, separated by semicolons. */
+    private static String joinUUIDs(Set<UUID> ids) {
+    	return ids.stream().map(UUID::toString).collect(Collectors.joining(";"));
+    }
+
     /**
      * Converts a set of UUIDs to a single string where each UUID is separated by a semicolon.
      *
@@ -3787,19 +3792,15 @@ public class ClaimMain {
                 LinkedHashMap<String, Boolean> newPermissions = new LinkedHashMap<>(currentPermissions);
                 newPermissions.put(permission, value);
 
-                // Update the permissions map in the claim with the cloned and updated map
-                claim.getPermissions().put(roleKey, newPermissions);
-
-                // Check if permission is Weather, then update weather for players in the chunks
-                if (permission.equals("Weather")) updateWeatherChunk(claim);
-                // Check if permission is Fly, then update fly for players in the chunks
-                if (permission.equals("Fly")) updateFlyChunk(claim);
+                // The database first, from a copy: when it fails, the claim keeps its settings
+                Map<String, LinkedHashMap<String, Boolean>> updated = new HashMap<>(claim.getPermissions());
+                updated.put(roleKey, newPermissions);
 
                 // Get the UUID of the owner directly from the claim
                 String uuid = claim.getUUID().toString();
 
                 // Build the perms string
-                String permissions = serializePermissions(claim.getPermissions());
+                String permissions = serializePermissions(updated);
 
                 // Update the database
                 String updateQuery = "UPDATE scs_claims_1 SET permissions = ? WHERE owner_uuid = ? AND claim_name = ?";
@@ -3811,8 +3812,13 @@ public class ClaimMain {
                     int rowsAffected = preparedStatement.executeUpdate();
                     if (rowsAffected == 0) {
                         instance.getLogger().warning("No rows affected when updating permission for claim '" + claim.getName() + "' (owner_uuid: " + uuid + ")");
+                        return false;
                     }
-                    return rowsAffected > 0;
+                    // Then the claim in use, and what the setting changes for the players in it
+                    claim.getPermissions().put(roleKey, newPermissions);
+                    if (permission.equals("Weather")) updateWeatherChunk(claim);
+                    if (permission.equals("Fly")) updateFlyChunk(claim);
+                    return true;
                 } catch (SQLException e) {
                     instance.getLogger().severe("Failed to update claim permission in database: " + e.getMessage());
                     e.printStackTrace();
@@ -3890,12 +3896,15 @@ public class ClaimMain {
 	        	
 	        	// Add banned and remove member
 	        	UUID targetUUID = instance.getPlayerMain().getPlayerUUID(name);
-	        	claim.addBan(targetUUID);
-	        	claim.removeMember(targetUUID);
-		        
-		        // Update database
-		        String banString = getBanString(claim);
-		        String memberString = getMemberString(claim);
+	        	if (targetUUID == null) return false;
+	        	
+	        	// The database first, from copies: when it fails, the claim stays as it was
+	        	Set<UUID> bans = new HashSet<>(claim.getBans());
+	        	bans.add(targetUUID);
+	        	Set<UUID> members = new HashSet<>(claim.getMembers());
+	        	members.remove(targetUUID);
+		        String banString = joinUUIDs(bans);
+		        String memberString = joinUUIDs(members);
 	            try (Connection connection = instance.getDataSource().getConnection()) {
 	                String updateQuery = "UPDATE scs_claims_1 SET bans = ?, members = ? WHERE owner_uuid = ? AND claim_name = ?";
 	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
@@ -3905,6 +3914,8 @@ public class ClaimMain {
 	                    preparedStatement.setString(4, claimName);
 	                    preparedStatement.executeUpdate();
 	                }
+	                claim.addBan(targetUUID);
+	                claim.removeMember(targetUUID);
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to add claim ban in database: " + e.getMessage());
@@ -3934,11 +3945,12 @@ public class ClaimMain {
 	        	UUID targetUUID = instance.getPlayerMain().getPlayerUUID(name);
 	        	UUID uuid = claim.getUUID();
 	        	
-	        	// Remove banned
-	            claim.removeBan(targetUUID);
-	            
-	            // Update database
-	            String banString = getBanString(claim);
+	        	if (targetUUID == null) return false;
+	        	
+	            // The database first, from a copy: when it fails, the claim stays as it was
+	            Set<UUID> bans = new HashSet<>(claim.getBans());
+	            bans.remove(targetUUID);
+	            String banString = joinUUIDs(bans);
 	            try (Connection connection = instance.getDataSource().getConnection()) {
 	                String updateQuery = "UPDATE scs_claims_1 SET bans = ? WHERE owner_uuid = ? AND claim_name = ?";
 	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
@@ -3947,6 +3959,7 @@ public class ClaimMain {
 	                    preparedStatement.setString(3, claimName);
 	                    preparedStatement.executeUpdate();
 	                }
+	                claim.removeBan(targetUUID);
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to remove claim ban in database: " + e.getMessage());
@@ -4069,11 +4082,12 @@ public class ClaimMain {
             	UUID uuid = claim.getUUID();
             	UUID targetUUID = instance.getPlayerMain().getPlayerUUID(name);
             	
-	        	// Add member
-	            claim.addMember(targetUUID);
-	            
-	            // Update database
-	            String membersString = getMemberString(claim);
+	        	if (targetUUID == null) return false;
+	        	
+	            // The database first, from a copy: when it fails, the claim stays as it was
+	            Set<UUID> members = new HashSet<>(claim.getMembers());
+	            members.add(targetUUID);
+	            String membersString = joinUUIDs(members);
 	            try (Connection connection = instance.getDataSource().getConnection()) {
 	                String updateQuery = "UPDATE scs_claims_1 SET members = ? WHERE owner_uuid = ? AND claim_name = ?";
 	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
@@ -4082,6 +4096,7 @@ public class ClaimMain {
 	                    preparedStatement.setString(3, claim.getName());
 	                    preparedStatement.executeUpdate();
 	                }
+	                claim.addMember(targetUUID);
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to add claim member in database: " + e.getMessage());
@@ -4155,11 +4170,12 @@ public class ClaimMain {
             	UUID uuid = claim.getUUID();
             	UUID targetUUID = instance.getPlayerMain().getPlayerUUID(name);
             	
-	        	// Add member
-	            claim.removeMember(targetUUID);
-	            
-	            // Update database
-	            String membersString = getMemberString(claim);
+	        	if (targetUUID == null) return false;
+	        	
+	            // The database first, from a copy: when it fails, the claim stays as it was
+	            Set<UUID> members = new HashSet<>(claim.getMembers());
+	            members.remove(targetUUID);
+	            String membersString = joinUUIDs(members);
 	            try (Connection connection = instance.getDataSource().getConnection()) {
 	                String updateQuery = "UPDATE scs_claims_1 SET Members = ? WHERE owner_uuid = ? AND claim_name = ?";
 	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
@@ -4168,6 +4184,7 @@ public class ClaimMain {
 	                    preparedStatement.setString(3, claim.getName());
 	                    preparedStatement.executeUpdate();
 	                }
+	                claim.removeMember(targetUUID);
 	                return true;
 	            } catch (SQLException e) {
 	                instance.getLogger().severe("Failed to remove claim member in database: " + e.getMessage());

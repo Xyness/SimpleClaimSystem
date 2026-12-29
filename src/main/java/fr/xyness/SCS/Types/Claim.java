@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.bukkit.Chunk;
 import org.bukkit.Location;
@@ -33,15 +34,25 @@ public class Claim {
     	this.uuid_owner = uuid_owner;
     	this.chunks = chunks;
         this.owner = owner;
-        this.members = new HashSet<>(members);
+        this.members = concurrentSet(members);
         this.location = location;
         this.name = name;
         this.description = description;
-        this.permissions = new HashMap<>(permissions);
+        this.permissions = new ConcurrentHashMap<>(permissions);
         this.sale = sale;
         this.price = price;
-        this.bans = new HashSet<>(bans);
+        this.bans = concurrentSet(bans);
         this.id = id;
+    }
+
+    /**
+     * A copy of a set that the plugin's threads, the server thread and Folia's region threads may read and change at
+     * the same time (members and bans were plain HashSets).
+     */
+    private static Set<UUID> concurrentSet(Set<UUID> source) {
+        Set<UUID> set = ConcurrentHashMap.newKeySet();
+        if (source != null) for (UUID id : source) if (id != null) set.add(id);
+        return set;
     }
 
     // --- Setters ---
@@ -50,14 +61,14 @@ public class Claim {
     public void setUUID(UUID uuid_owner) { this.uuid_owner = uuid_owner; }
     public void setChunks(Set<Chunk> chunks) { this.chunks = chunks; }
     public void setOwner(String owner) { this.owner = owner; }
-    public void setMembers(Set<UUID> members) { this.members = members; }
+    public void setMembers(Set<UUID> members) { this.members = concurrentSet(members); }
     public void setLocation(Location location) { this.location = location; }
     public void setName(String name) { this.name = name; }
     public void setDescription(String description) { this.description = description; }
-    public void setPermissions(Map<String,LinkedHashMap<String, Boolean>> permissions) { this.permissions = permissions; }
+    public void setPermissions(Map<String,LinkedHashMap<String, Boolean>> permissions) { this.permissions = new ConcurrentHashMap<>(permissions); }
     public void setSale(boolean sale) { this.sale = sale; }
     public void setPrice(long price) { this.price = price; }
-    public void setBans(Set<UUID> bans) { this.bans = bans; }
+    public void setBans(Set<UUID> bans) { this.bans = concurrentSet(bans); }
 
     // --- Getters ---
 
