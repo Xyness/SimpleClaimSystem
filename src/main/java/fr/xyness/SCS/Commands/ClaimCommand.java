@@ -2487,7 +2487,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             // A hard cap, even for an unlimited radius (0, or scs.admin), and the chunks per claim checked before the
             // chunks are listed: /claim 3000 built 36 million chunks on the player's thread before any other check.
-            if (!isRadiusAllowed(radius) || !cPlayer.canClaimWithNumber(calculateNumberOfChunks(radius))) {
+            if (!fr.xyness.SCS.Utils.RadiusLimits.isRadiusAllowed(radius) || !cPlayer.canClaimWithNumber(calculateNumberOfChunks(radius))) {
             	player.sendMessage(instance.getLanguage().getMessage("cant-radius-claim"));
                 return;
             }
@@ -2947,19 +2947,6 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
     }
 
     
-    /** The largest radius of a radius claim, whatever the player's limit: (2 x 64 + 1)^2 = 16,641 chunks. */
-    public static final int MAX_CLAIM_RADIUS = 64;
-
-    /**
-     * Whether a radius claim may have this radius at all: not negative, and not above {@link #MAX_CLAIM_RADIUS}.
-     *
-     * @param radius the radius asked for
-     * @return true if it is allowed
-     */
-    public static boolean isRadiusAllowed(int radius) {
-        return radius >= 0 && radius <= MAX_CLAIM_RADIUS;
-    }
-
     /**
      * Calculates the number of chunks in a square area given a radius.
      *

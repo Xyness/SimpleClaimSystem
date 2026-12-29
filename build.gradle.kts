@@ -56,6 +56,12 @@ dependencies {
 
     testImplementation(libs.junit.engine)
     testImplementation(libs.junit.params)
+    // The Bukkit classes some tested classes refer to
+    testImplementation(libs.folia.api)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 tasks.withType<JavaCompile> {
