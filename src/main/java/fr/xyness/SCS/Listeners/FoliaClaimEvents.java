@@ -193,7 +193,9 @@ public class FoliaClaimEvents implements Listener {
     		Chunk to = event.getTo().getChunk();
     		Bukkit.getRegionScheduler().run(instance, event.getFrom(), subtask -> {
     			Chunk from = event.getFrom().getChunk();
-    			Bukkit.getGlobalRegionScheduler().run(instance, maintask -> {
+    			// On the player's own thread: the boss bar, fly, weather and auto-claim act on the player, which the
+    			// global region thread does not own
+    			event.getPlayer().getScheduler().run(instance, maintask -> {
     				Player player = event.getPlayer();
                     if(!player.isOnline() || player.hasMetadata("NPC")) return;
                     UUID playerId = player.getUniqueId();
@@ -252,7 +254,7 @@ public class FoliaClaimEvents implements Listener {
                     if (cPlayer.getClaimAutomap()) {
                     	handleAutoMap(player, cPlayer, to, world);
                     }
-    			});
+    			}, null);
                 
     		});
             
