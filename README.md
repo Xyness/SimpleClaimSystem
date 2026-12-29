@@ -86,7 +86,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.Xyness:SimpleClaimSystem:1.14.1")
+    compileOnly("com.github.Xyness:SimpleClaimSystem:1.14.2")
 }
 ```
 
@@ -100,7 +100,7 @@ dependencies {
 <dependency>
     <groupId>com.github.Xyness</groupId>
     <artifactId>SimpleClaimSystem</artifactId>
-    <version>1.14.1</version>
+    <version>1.14.2</version>
     <scope>provided</scope>
 </dependency>
 ```

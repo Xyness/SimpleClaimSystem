@@ -1,12 +1,12 @@
 # The changelog the Celestis Discord bot reads to announce each version (version.yml stays a single line:
 # the plugin reads its first line to tell admins an update is out).
 # Version
-version: 1.14.1
+version: 1.14.2
 
 # Update date
 date: 29/12/2026
 
 # Update notes
 update-notes:
-- "Unclaim in menus needs a second click"
-- "max-members no longer counts the owner"
+- "A bought claim keeps its name"
+- "The buyer is told if the name was taken"

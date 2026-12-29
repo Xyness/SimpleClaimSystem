@@ -118,7 +118,7 @@ public class SimpleClaimSystem extends JavaPlugin {
     private SimpleClaimSystem instance;
     
     /** The version of the plugin */
-    private String Version = "1.14.1";
+    private String Version = "1.14.2";
     
     /** Data source for database connections */
     private volatile HikariDataSource dataSource;
