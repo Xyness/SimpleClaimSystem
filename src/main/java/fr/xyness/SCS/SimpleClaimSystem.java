@@ -1110,17 +1110,9 @@ public class SimpleClaimSystem extends JavaPlugin {
     private void startDatabaseLease() {
     	leaseId = UUID.nameUUIDFromBytes((Bukkit.getWorldContainer().getAbsolutePath() + ":" + Bukkit.getPort()).getBytes(StandardCharsets.UTF_8)).toString();
     	executeAsync(() -> {
-    		try (Connection connection = dataSource.getConnection(); Statement stmt = connection.createStatement()) {
-    			stmt.executeUpdate("CREATE TABLE IF NOT EXISTS scs_servers (server_id VARCHAR(36) PRIMARY KEY, last_seen BIGINT NOT NULL)");
-    			long now = System.currentTimeMillis();
-    			try (java.sql.PreparedStatement ps = connection.prepareStatement("SELECT COUNT(*) FROM scs_servers WHERE server_id <> ? AND last_seen > ?")) {
-    				ps.setString(1, leaseId);
-    				ps.setLong(2, now - 90_000);
-    				try (ResultSet rs = ps.executeQuery()) {
-    					if (rs.next() && rs.getInt(1) > 0) {
-    						getLogger().severe("Another server used this MySQL database in the last 90 seconds. SimpleClaimSystem does not keep servers in sync: each one only knows the claims it read at its start, and two servers can give the same chunk twice. Use one database per server (or SimpleClaimSystem2 for a network).");
-    					}
-    				}
+    		try (Connection connection = dataSource.getConnection()) {
+    			if (otherServerSeen(connection, leaseId, System.currentTimeMillis())) {
+    				getLogger().severe("Another server used this MySQL database in the last 90 seconds. SimpleClaimSystem does not keep servers in sync: each one only knows the claims it read at its start, and two servers can give the same chunk twice. Use one database per server (or SimpleClaimSystem2 for a network).");
     			}
     		} catch (SQLException e) {
     			getLogger().warning("Could not check whether another server uses this MySQL database: " + e.getMessage());
@@ -1130,21 +1122,53 @@ public class SimpleClaimSystem extends JavaPlugin {
     	});
     }
 
-    /** Writes that this server is using the MySQL database now, then again in 30 seconds while the plugin runs. */
-    private void renewDatabaseLease() {
-    	if (!isEnabled() || dataSource == null || !"true".equals(claimSettingsInstance == null ? null : claimSettingsInstance.getSetting("database"))) return;
-    	try (Connection connection = dataSource.getConnection();
-    		 java.sql.PreparedStatement update = connection.prepareStatement("UPDATE scs_servers SET last_seen = ? WHERE server_id = ?")) {
-    		long now = System.currentTimeMillis();
+    /**
+     * Creates scs_servers if needed, then says whether a server other than this one used the database in the last
+     * 90 seconds.
+     *
+     * @param connection the database
+     * @param serverId this server
+     * @param now the time in milliseconds
+     */
+    static boolean otherServerSeen(Connection connection, String serverId, long now) throws SQLException {
+    	try (Statement stmt = connection.createStatement()) {
+    		stmt.executeUpdate("CREATE TABLE IF NOT EXISTS scs_servers (server_id VARCHAR(36) PRIMARY KEY, last_seen BIGINT NOT NULL)");
+    	}
+    	try (java.sql.PreparedStatement ps = connection.prepareStatement("SELECT COUNT(*) FROM scs_servers WHERE server_id <> ? AND last_seen > ?")) {
+    		ps.setString(1, serverId);
+    		ps.setLong(2, now - 90_000);
+    		try (ResultSet rs = ps.executeQuery()) {
+    			return rs.next() && rs.getInt(1) > 0;
+    		}
+    	}
+    }
+
+    /**
+     * Writes in scs_servers that this server uses the database at this time.
+     *
+     * @param connection the database
+     * @param serverId this server
+     * @param now the time in milliseconds
+     */
+    static void writeLease(Connection connection, String serverId, long now) throws SQLException {
+    	try (java.sql.PreparedStatement update = connection.prepareStatement("UPDATE scs_servers SET last_seen = ? WHERE server_id = ?")) {
     		update.setLong(1, now);
-    		update.setString(2, leaseId);
+    		update.setString(2, serverId);
     		if (update.executeUpdate() == 0) {
     			try (java.sql.PreparedStatement insert = connection.prepareStatement("INSERT INTO scs_servers (server_id, last_seen) VALUES (?, ?)")) {
-    				insert.setString(1, leaseId);
+    				insert.setString(1, serverId);
     				insert.setLong(2, now);
     				insert.executeUpdate();
     			}
     		}
+    	}
+    }
+
+    /** Writes that this server is using the MySQL database now, then again in 30 seconds while the plugin runs. */
+    private void renewDatabaseLease() {
+    	if (!isEnabled() || dataSource == null || !"true".equals(claimSettingsInstance == null ? null : claimSettingsInstance.getSetting("database"))) return;
+    	try (Connection connection = dataSource.getConnection()) {
+    		writeLease(connection, leaseId, System.currentTimeMillis());
     	} catch (SQLException e) {
     		// Only a warning tool: tried again next time
     	}
@@ -1158,8 +1182,9 @@ public class SimpleClaimSystem extends JavaPlugin {
      *
      * @param connection a connection to the database
      * @param mysql whether it is MySQL (a TEXT column needs a prefix length there)
+     * @param logger where to say it when the index cannot be added
      */
-    private void ensureClaimsIndex(Connection connection, boolean mysql) {
+    static void ensureClaimsIndex(Connection connection, boolean mysql, java.util.logging.Logger logger) {
     	String name = "idx_scs_claims_owner_name";
     	try {
     		try (ResultSet rs = connection.getMetaData().getIndexInfo(connection.getCatalog(), null, "scs_claims_1", false, true)) {
@@ -1173,7 +1198,7 @@ public class SimpleClaimSystem extends JavaPlugin {
     					: "CREATE INDEX IF NOT EXISTS " + name + " ON scs_claims_1 (owner_uuid, claim_name)");
     		}
     	} catch (SQLException e) {
-    		getLogger().warning("Could not add the index " + name + " to scs_claims_1 (the plugin works without it, slower on big databases): " + e.getMessage());
+    		logger.warning("Could not add the index " + name + " to scs_claims_1 (the plugin works without it, slower on big databases): " + e.getMessage());
     	}
     }
 
@@ -1234,7 +1259,7 @@ public class SimpleClaimSystem extends JavaPlugin {
                     		
                     		sql = "UPDATE scs_claims_1 SET owner_uuid = '" + ClaimMain.SERVER_UUID.toString() + "' WHERE owner_uuid = 'none';";
                     		stmt.executeUpdate(sql);
-                    		ensureClaimsIndex(connection, true);
+                    		ensureClaimsIndex(connection, true, getLogger());
                     } catch (SQLException e) {
                         info(ChatColor.RED + (starting ? "Error creating tables, using local db." : "Error creating tables."));
                         source.close();
@@ -1306,7 +1331,7 @@ public class SimpleClaimSystem extends JavaPlugin {
                     stmt.executeUpdate(sql);
             		sql = "UPDATE scs_claims_1 SET owner_uuid = '" + ClaimMain.SERVER_UUID.toString() + "' WHERE owner_uuid = 'none';";
             		stmt.executeUpdate(sql);
-            		ensureClaimsIndex(connection, false);
+            		ensureClaimsIndex(connection, false, getLogger());
                 }
             }
         } catch (SQLException e) {

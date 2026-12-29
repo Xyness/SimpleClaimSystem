@@ -56,6 +56,8 @@ dependencies {
 
     testImplementation(libs.junit.engine)
     testImplementation(libs.junit.params)
+    // The SQL the plugin runs, tested on a temporary SQLite database (the server ships the driver, not the plugin)
+    testImplementation(libs.sqlite.jdbc)
     // The Bukkit classes some tested classes refer to
     testImplementation(libs.folia.api)
 }
