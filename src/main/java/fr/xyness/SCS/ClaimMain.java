@@ -1939,90 +1939,83 @@ public class ClaimMain {
     public void importFromXClaims(CommandSender sender) {
     	instance.executeAsync(() -> {
     		File file = new File(instance.getDataFolder(), "xclaims.yml");
-    		int[] i = {0};
-    		
+    		int imported = 0;
+    		int skipped = 0;
     		FileConfiguration config = YamlConfiguration.loadConfiguration(file);
-
-            Set<String> claimKeys = config.getKeys(false);
-
-            for (String key : claimKeys) {
-                String claim_name = config.getString(key + ".name").replace(" ", "_");
-                String owner = config.getString(key + ".owner");
-                UUID uuid_owner = UUID.fromString(owner);
-                String owner_name = Bukkit.getOfflinePlayer(uuid_owner).getName();
-                int id = findFreeId(uuid_owner);
-                String world_name = config.getString(key + ".world");
-                World world = Bukkit.getWorld(world_name);
-                ConfigurationSection userSection = config.getConfigurationSection(key + ".users");
-                Set<String> list_users = userSection.getKeys(false);
-                list_users.add(owner_name);
-                String users = String.join(";", list_users);
-                ConfigurationSection chunkSection = config.getConfigurationSection(key + ".chunks");
-                Set<Chunk> chunks = ConcurrentHashMap.newKeySet();
-                
-                Runnable task = () -> {
-            		
-                    Location loc = getCenterLocationOfChunkSync(chunks.iterator().next());
-                    String chunksData = serializeChunks(chunks);
-                    try (Connection connection = instance.getDataSource().getConnection();
-                            PreparedStatement stmt = connection.prepareStatement(
-                                    "INSERT INTO scs_claims_1 (id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, bans) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-                           stmt.setInt(1, id);
-                       	   stmt.setString(2, owner);
-                           stmt.setString(3, owner_name);
-                           stmt.setString(4, claim_name);
-                           stmt.setString(5, instance.getLanguage().getMessage("default-description"));
-                           stmt.setString(6, chunksData);
-                           stmt.setString(7, world_name);
-                           stmt.setString(8, getLocationString(loc));
-                           stmt.setString(9, users);
-                           stmt.setString(10, instance.getSettings().getDefaultValuesCode("all"));
-                           stmt.setString(11, "");
-                           stmt.executeUpdate();
-                           i[0]++;
-                       } catch (SQLException e) {
-                           instance.getLogger().severe("Failed to import claim from XClaims: " + e.getMessage());
-                           e.printStackTrace();
-                       }
-                };
-
-                List<CompletableFuture<Void>> futures = new ArrayList<>();
-                for (String chunkId : chunkSection.getKeys(false)) {
-                    int x = chunkSection.getInt(chunkId + ".x");
-                    int z = chunkSection.getInt(chunkId + ".z");
-                    CompletableFuture<Void> future;
-                    if (instance.isFolia()) {
-                        future = world.getChunkAtAsync(x, z).thenAccept(chunk -> {
-                            synchronized (chunks) {
-                                chunks.add(chunk);
-                            }
-                        }).exceptionally(ex -> {
-                            instance.getLogger().severe("Failed to load chunk asynchronously during XClaims import: " + ex.getMessage());
-                            ex.printStackTrace();
-                            return null;
-                        });
-                    } else {
-                        Chunk chunk = world.getChunkAt(x, z);
-                        chunks.add(chunk);
-                        future = CompletableFuture.completedFuture(null);
-                    }
-                    futures.add(future);
-                }
-
-                CompletableFuture<Void> allOf = CompletableFuture.allOf(futures.toArray(new CompletableFuture[0]));
-                // On the scheduler's threads: the task waits for the chunk's own thread to find its height, which the
-                // plugin's database threads never do (a caller of the API may be waiting for them on that thread).
-                allOf.thenRun(() -> {
-                    instance.executeAsync(task);
-                }).exceptionally(ex -> {
-                    instance.getLogger().severe("Failed to complete XClaims import task: " + ex.getMessage());
-                    ex.printStackTrace();
-                    return null;
-                });
-            }
-    		
+    		Map<UUID, Integer> nextId = new HashMap<>();
+    		Set<String> taken = new HashSet<>();
+    		// Chunks named by their coordinates (none is loaded, they used to be, off the server thread on Paper),
+    		// every claim written in one transaction, and the count said once it is all written.
+    		try (Connection connection = instance.getDataSource().getConnection()) {
+    			connection.setAutoCommit(false);
+    			try (PreparedStatement stmt = connection.prepareStatement(
+    					"INSERT INTO scs_claims_1 (id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, bans) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+    				for (String key : config.getKeys(false)) {
+    					try {
+    						String claim_name = config.getString(key + ".name").replace(" ", "_");
+    						String owner = config.getString(key + ".owner");
+    						UUID uuid_owner = UUID.fromString(owner);
+    						String owner_name = Bukkit.getOfflinePlayer(uuid_owner).getName();
+    						String world_name = config.getString(key + ".world");
+    						World world = world_name == null ? null : Bukkit.getWorld(world_name);
+    						ConfigurationSection chunkSection = config.getConfigurationSection(key + ".chunks");
+    						if (world == null || chunkSection == null) { skipped++; continue; }
+    						Set<Chunk> chunks = new CustomSet<>();
+    						Set<String> keys = new HashSet<>();
+    						boolean free = true;
+    						for (String chunkId : chunkSection.getKeys(false)) {
+    							int x = chunkSection.getInt(chunkId + ".x");
+    							int z = chunkSection.getInt(chunkId + ".z");
+    							Chunk chunk = chunkAt(world, x, z);
+    							String k = world_name + ";" + x + ";" + z;
+    							if (listClaims.containsKey(chunk) || taken.contains(k)) free = false;
+    							chunks.add(chunk);
+    							keys.add(k);
+    						}
+    						if (!free || chunks.isEmpty()) { skipped++; continue; }
+    						taken.addAll(keys);
+    						ConfigurationSection userSection = config.getConfigurationSection(key + ".users");
+    						Set<String> list_users = new HashSet<>(userSection == null ? Set.of() : userSection.getKeys(false));
+    						if (owner_name != null) list_users.add(owner_name);
+    						int id = nextId.computeIfAbsent(uuid_owner, this::findFreeId);
+    						nextId.put(uuid_owner, id + 1);
+    						Location loc = getCenterLocationOfChunkSync(chunks.iterator().next());
+    						stmt.setInt(1, id);
+    						stmt.setString(2, owner);
+    						stmt.setString(3, owner_name == null ? owner : owner_name);
+    						stmt.setString(4, claim_name);
+    						stmt.setString(5, instance.getLanguage().getMessage("default-description"));
+    						stmt.setString(6, serializeChunks(chunks));
+    						stmt.setString(7, world_name);
+    						stmt.setString(8, getLocationString(loc));
+    						stmt.setString(9, String.join(";", list_users));
+    						stmt.setString(10, instance.getSettings().getDefaultValuesCode("all"));
+    						stmt.setString(11, "");
+    						stmt.addBatch();
+    						imported++;
+    					} catch (RuntimeException e) {
+    						instance.getLogger().warning("XClaims import: the claim " + key + " could not be read, skipped: " + e);
+    						skipped++;
+    					}
+    				}
+    				if (imported > 0) stmt.executeBatch();
+    				connection.commit();
+    			} catch (SQLException e) {
+    				connection.rollback();
+    				throw e;
+    			} finally {
+    				connection.setAutoCommit(true);
+    			}
+    		} catch (SQLException e) {
+    			instance.getLogger().severe("Failed to import the claims of XClaims, nothing was imported: " + e.getMessage());
+    			e.printStackTrace();
+    			instance.executeSync(() -> sender.sendMessage(instance.getLanguage().getMessage("error")));
+    			return;
+    		}
+    		int done = imported;
+    		instance.getLogger().info("XClaims import: " + done + " claims imported, " + skipped + " skipped (chunks already claimed, world not loaded or unreadable).");
     		instance.executeSync(() -> {
-    			sender.sendMessage(getNumberSeparate(String.valueOf(i[0]))+" imported claims, reloading..");
+    			sender.sendMessage(getNumberSeparate(String.valueOf(done))+" imported claims, reloading..");
     			Bukkit.dispatchCommand(sender, "scs reload");
     		});
     	});
@@ -2032,66 +2025,107 @@ public class ClaimMain {
      * Imports the claims from GriefPrevention
      */
     public void importFromGriefPrevention(CommandSender sender) {
-    	instance.executeAsync(() -> {
-    		int[] i = {0};
+    	// 1. GriefPrevention's claims read on the server thread: its data store is not made for other threads. Only
+    	// coordinates are taken, no chunk is loaded.
+    	record GpClaim(UUID owner, String ownerName, String world, List<int[]> chunks, Set<UUID> trusted) {}
+    	instance.executeSync(() -> {
+    		List<GpClaim> found = new ArrayList<>();
     		for (me.ryanhamshire.GriefPrevention.Claim claim : GriefPrevention.instance.dataStore.getClaims()) {
-        		// Get data of the claim
-        		Set<Chunk> chunks = new CustomSet<>(claim.getChunks());
-        		String owner = claim.getOwnerName();
-        		UUID trueUUID = claim.getOwnerID();
-        		if(trueUUID == null) continue;
-        		String uuid = trueUUID.toString();
-        		int id = findFreeId(trueUUID);
-        		String claim_name = "claim-"+ String.valueOf(id);
-        		
-        		// Check if the chunks are in the same world, even skip
-        		if(!instance.getMain().areChunksInSameWorld(chunks)) continue;
-
-        		// Check if one of the chunk is not already taken by an other claim, even skip
-        		boolean check = false;
-        		Chunk last_chunk = null;
-        		for(Chunk c : chunks) {
-        			last_chunk = c;
-        			if(listClaims.containsKey(c)) {
-        				check = true;
-        			}
-        		}
-        		if(check) continue;
-        		
-        		// Check if the selected chunk is not null, even get chunk data
-        		if(last_chunk == null) continue;
-        		Location loc = getCenterLocationOfChunkSync(last_chunk);
-        		String world = last_chunk.getWorld().getName();
-                
-                String chunksData = serializeChunks(chunks);
-                
-                // Update database
-                try (Connection connection = instance.getDataSource().getConnection();
-                        PreparedStatement stmt = connection.prepareStatement(
-                                "INSERT INTO scs_claims_1 (id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, bans) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-                       stmt.setInt(1, id);
-                   	   stmt.setString(2, uuid);
-                       stmt.setString(3, owner);
-                       stmt.setString(4, claim_name);
-                       stmt.setString(5, instance.getLanguage().getMessage("default-description"));
-                       stmt.setString(6, chunksData);
-                       stmt.setString(7, world);
-                       stmt.setString(8, getLocationString(loc));
-                       stmt.setString(9, owner);
-                       stmt.setString(10, instance.getSettings().getDefaultValuesCode("all"));
-                       stmt.setString(11, "");
-                       stmt.executeUpdate();
-                       i[0]++;
-                   } catch (SQLException e) {
-                       instance.getLogger().severe("Failed to import claim from GriefPrevention: " + e.getMessage());
-                       e.printStackTrace();
-                   }
-        	}
-    		instance.executeSync(() -> {
-    			sender.sendMessage(getNumberSeparate(String.valueOf(i[0]))+" imported claims, reloading..");
-    			Bukkit.dispatchCommand(sender, "scs reload");
+    			UUID owner = claim.getOwnerID();
+    			Location lesser = claim.getLesserBoundaryCorner();
+    			Location greater = claim.getGreaterBoundaryCorner();
+    			if (owner == null || lesser == null || greater == null || lesser.getWorld() == null) continue;
+    			if (greater.getWorld() != null && !greater.getWorld().equals(lesser.getWorld())) continue;
+    			List<int[]> chunks = new ArrayList<>();
+    			for (int x = Math.min(lesser.getBlockX(), greater.getBlockX()) >> 4; x <= Math.max(lesser.getBlockX(), greater.getBlockX()) >> 4; x++) {
+    				for (int z = Math.min(lesser.getBlockZ(), greater.getBlockZ()) >> 4; z <= Math.max(lesser.getBlockZ(), greater.getBlockZ()) >> 4; z++) {
+    					chunks.add(new int[] { x, z });
+    				}
+    			}
+    			// Build and manager trust become members (they used to be lost: only the owner was kept)
+    			ArrayList<String> builders = new ArrayList<>(), containers = new ArrayList<>(), accessors = new ArrayList<>(), managers = new ArrayList<>();
+    			claim.getPermissions(builders, containers, accessors, managers);
+    			Set<UUID> trusted = new HashSet<>();
+    			for (String id : builders) addUUID(trusted, id);
+    			for (String id : managers) addUUID(trusted, id);
+    			trusted.remove(owner);
+    			found.add(new GpClaim(owner, claim.getOwnerName(), lesser.getWorld().getName(), chunks, trusted));
+    		}
+    		// 2. Written off the server thread, all in one transaction; the count said once everything is written
+    		instance.executeAsync(() -> {
+    			int imported = 0;
+    			int skipped = 0;
+    			Map<UUID, Integer> nextId = new HashMap<>();
+    			try (Connection connection = instance.getDataSource().getConnection()) {
+    				connection.setAutoCommit(false);
+    				try (PreparedStatement stmt = connection.prepareStatement(
+    						"INSERT INTO scs_claims_1 (id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, bans) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+    					Set<String> taken = new HashSet<>();
+    					for (GpClaim gp : found) {
+    						World world = Bukkit.getWorld(gp.world());
+    						if (world == null) { skipped++; continue; }
+    						Set<Chunk> chunks = new CustomSet<>();
+    						boolean free = true;
+    						for (int[] c : gp.chunks()) {
+    							Chunk chunk = chunkAt(world, c[0], c[1]);
+    							String key = gp.world() + ";" + c[0] + ";" + c[1];
+    							// Not a chunk another claim has, nor one an earlier claim of this import took
+    							if (listClaims.containsKey(chunk) || taken.contains(key)) free = false;
+    							chunks.add(chunk);
+    						}
+    						if (!free || chunks.isEmpty()) { skipped++; continue; }
+    						for (int[] c : gp.chunks()) taken.add(gp.world() + ";" + c[0] + ";" + c[1]);
+    						// One number per claim of an owner: findFreeId does not see the rows of this import
+    						int id = nextId.computeIfAbsent(gp.owner(), this::findFreeId);
+    						nextId.put(gp.owner(), id + 1);
+    						Location loc = getCenterLocationOfChunkSync(chunks.iterator().next());
+    						Set<UUID> members = new HashSet<>(gp.trusted());
+    						members.add(gp.owner());
+    						stmt.setInt(1, id);
+    						stmt.setString(2, gp.owner().toString());
+    						stmt.setString(3, gp.ownerName() == null ? gp.owner().toString() : gp.ownerName());
+    						stmt.setString(4, "claim-" + id);
+    						stmt.setString(5, instance.getLanguage().getMessage("default-description"));
+    						stmt.setString(6, serializeChunks(chunks));
+    						stmt.setString(7, gp.world());
+    						stmt.setString(8, getLocationString(loc));
+    						stmt.setString(9, joinUUIDs(members));
+    						stmt.setString(10, instance.getSettings().getDefaultValuesCode("all"));
+    						stmt.setString(11, "");
+    						stmt.addBatch();
+    						imported++;
+    					}
+    					if (imported > 0) stmt.executeBatch();
+    					connection.commit();
+    				} catch (SQLException e) {
+    					connection.rollback();
+    					throw e;
+    				} finally {
+    					connection.setAutoCommit(true);
+    				}
+    			} catch (SQLException e) {
+    				instance.getLogger().severe("Failed to import the claims of GriefPrevention, nothing was imported: " + e.getMessage());
+    				e.printStackTrace();
+    				instance.executeSync(() -> sender.sendMessage(instance.getLanguage().getMessage("error")));
+    				return;
+    			}
+    			int done = imported;
+    			instance.getLogger().info("GriefPrevention import: " + done + " claims imported, " + skipped + " skipped (chunks already claimed, or world not loaded).");
+    			instance.executeSync(() -> {
+    				sender.sendMessage(getNumberSeparate(String.valueOf(done))+" imported claims, reloading..");
+    				Bukkit.dispatchCommand(sender, "scs reload");
+    			});
     		});
     	});
+    }
+
+    /** Adds a UUID written as text to a set, if it is one (GriefPrevention also lists "public" and permissions). */
+    private static void addUUID(Set<UUID> ids, String text) {
+    	try {
+    		ids.add(UUID.fromString(text));
+    	} catch (IllegalArgumentException | NullPointerException e) {
+    		// not a player
+    	}
     }
 
     /**
