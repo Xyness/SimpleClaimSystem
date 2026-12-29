@@ -928,7 +928,10 @@ public class ClaimMain {
      * @return an integer of the total claims count
      */
     public int getAllClaimsCount() {
-    	return listClaims.values().size();
+    	// The claims themselves: the chunk map has one entry per chunk
+    	int count = 0;
+    	for (CustomSet<Claim> claims : playerClaims.values()) count += claims.size();
+    	return count;
     }
     
     /**
