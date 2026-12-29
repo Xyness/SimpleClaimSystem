@@ -322,7 +322,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             Claim claim1 = instance.getMain().getClaimByName(args[1], player);
             CustomSet<Claim> claims = new CustomSet<>();
             if(args[2].equals("*")) {
-            	claims.addAll(instance.getMain().getPlayerClaims(playerName));
+            	claims.addAll(instance.getMain().getPlayerClaims(player.getUniqueId()));
             	claims.remove(claim1);
             	if(claims.size() == 0) {
                 	player.sendMessage(instance.getLanguage().getMessage("no-claim-can-be-merged"));
@@ -443,7 +443,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 	return;
                 }
             	instance.executeAsyncLocation(() -> {
-    	        	if(!instance.getMain().getAllChunksFromAllClaims(playerName).contains(target.getLocation().getChunk())) {
+    	        	if(!instance.getMain().isChunkOwnedBy(target.getLocation().getChunk(), player.getUniqueId())) {
     	            	player.sendMessage(instance.getLanguage().getMessage("player-not-in-any-claim").replace("%player%", target.getName()));
     	            	return;
     	        	}
@@ -506,7 +506,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                         			instance.executeEntitySync(player, () -> player.sendMessage(message));
                     		        if (target != null && target.isOnline()) {
                     		        	instance.executeAsyncLocation(() -> {
-                        		        	if(instance.getMain().getAllChunksFromAllClaims(playerName).contains(target.getLocation().getChunk())) {
+                        		        	if(instance.getMain().isChunkOwnedBy(target.getLocation().getChunk(), player.getUniqueId())) {
                         		        		instance.executeEntitySync(target, () -> instance.getMain().teleportPlayerToExpulsion(target));
                         		        	}
                     		        	}, target.getLocation());
@@ -697,7 +697,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 	player.sendMessage(instance.getLanguage().getMessage("player-has-no-claim"));
                     return;
                 }
-                for (Claim claim : instance.getMain().getPlayerClaims(playerName)) {
+                for (Claim claim : instance.getMain().getPlayerClaims(player.getUniqueId())) {
                     if (!instance.getPlayerMain().canAddMember(player, claim)) {
                     	player.sendMessage(instance.getLanguage().getMessage("cant-add-member-anymore"));
                         return;
@@ -1039,12 +1039,12 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                     return;
                 }
                 // Check if player can claim with all these chunks (total)
-                if (!cTarget.canClaimTotalWithNumber(instance.getMain().getAllChunksFromAllClaims(targetName).size()+instance.getMain().getAllChunksFromAllClaims(playerName).size())) {
+                if (!cTarget.canClaimTotalWithNumber(instance.getMain().countPlayerChunks(target.getUniqueId())+instance.getMain().countPlayerChunks(player.getUniqueId()))) {
                 	player.sendMessage(instance.getLanguage().getMessage("cant-claim-with-so-many-chunks-other").replace("%player%", targetName));
                     return;
                 }
                 String message = instance.getLanguage().getMessage("setowner-all-success").replace("%owner%", targetName);
-            	instance.getMain().setOwner(targetName, instance.getMain().getPlayerClaims(playerName), playerName)
+            	instance.getMain().setOwner(targetName, instance.getMain().getPlayerClaims(player.getUniqueId()), playerName)
 	            	.thenAccept(success -> {
 	            		if (success) {
 	            			instance.executeEntitySync(player, () -> player.sendMessage(message));
@@ -1084,7 +1084,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 return;
             }
             // Check if player can claim with all these chunks (total)
-            if (!cTarget.canClaimTotalWithNumber(instance.getMain().getAllChunksFromAllClaims(targetName).size()+claim.getChunks().size())) {
+            if (!cTarget.canClaimTotalWithNumber(instance.getMain().countPlayerChunks(target.getUniqueId())+claim.getChunks().size())) {
             	player.sendMessage(instance.getLanguage().getMessage("cant-claim-with-so-many-chunks-other").replace("%player%", targetName));
                 return;
             }
@@ -1422,7 +1422,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -1459,7 +1459,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -1534,7 +1534,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -1576,7 +1576,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -1600,7 +1600,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 return;
             }
             // Check if player can claim with all these chunks (total)
-            if (!cTarget.canClaimTotalWithNumber(instance.getMain().getAllChunksFromAllClaims(targetName).size()+claim.getChunks().size())) {
+            if (!cTarget.canClaimTotalWithNumber(instance.getMain().countPlayerChunks(target.getUniqueId())+claim.getChunks().size())) {
             	player.sendMessage(instance.getLanguage().getMessage("cant-claim-with-so-many-chunks-other").replace("%player%", targetName));
                 return;
             }
@@ -1630,7 +1630,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -1677,7 +1677,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -2100,7 +2100,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 return;
             }
             Claim claim = instance.getMain().getClaimFromChunk(chunk);
-            if (claim.getOwner().equals(playerName)) {
+            if (claim.getUUID().equals(player.getUniqueId())) {
                 if (cPlayer.getClaimFly()) {
             		instance.getPlayerMain().removePlayerFly(player);
             		player.sendMessage(instance.getLanguage().getMessage("fly-disabled"));
@@ -2142,7 +2142,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             Chunk chunk = player.getLocation().getChunk();
             if (instance.getMain().checkIfClaimExists(chunk)) {
                 Claim claim = instance.getMain().getClaimFromChunk(chunk);
-                if (claim.getOwner().equals(playerName) || claim.getPermissionForPlayer("Fly",player)) {
+                if (claim.getUUID().equals(player.getUniqueId()) || claim.getPermissionForPlayer("Fly",player)) {
                 	if(cPlayer.getClaimFly()) return;
                     instance.getPlayerMain().activePlayerFly(player);
                     player.sendMessage(instance.getLanguage().getMessage("fly-enabled"));	
@@ -2295,7 +2295,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -2327,7 +2327,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -2352,7 +2352,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -2377,7 +2377,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -2402,7 +2402,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             Claim claim = instance.getMain().getClaim(chunk);
             String owner = claim.getOwner();
-            if (!owner.equals(playerName)) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
@@ -2781,7 +2781,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	completions.addAll(instance.getMain().getClaimsNameInSaleFromOwner(playerName));
             	break;
             case "add":
-                if (main.checkIfClaimExists(chunk) && main.getClaim(chunk).getOwner().equals(playerName)) {
+                if (main.checkIfClaimExists(chunk) && main.getClaim(chunk).getUUID().equals(player.getUniqueId())) {
                     completions.addAll(Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList()));
                     completions.remove(playerName);
                 }
@@ -2789,7 +2789,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 completions.addAll(main.getClaimsNameFromOwner(playerName));
                 break;
             case "ban":
-                if (main.checkIfClaimExists(chunk) && main.getClaim(chunk).getOwner().equals(playerName)) {
+                if (main.checkIfClaimExists(chunk) && main.getClaim(chunk).getUUID().equals(player.getUniqueId())) {
                     completions.addAll(Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList()));
                     completions.remove(playerName);
                 }
@@ -2799,7 +2799,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             case "unban":
                 if (main.checkIfClaimExists(chunk)) {
                     Claim claim = main.getClaim(chunk);
-                    if (claim.getOwner().equals(playerName)) {
+                    if (claim.getUUID().equals(player.getUniqueId())) {
                         completions.addAll(instance.getMain().convertUUIDSetToStringSet(claim.getBans()));
                     }
                 }
@@ -2809,7 +2809,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             case "remove":
                 if (main.checkIfClaimExists(chunk)) {
                     Claim claim = main.getClaim(chunk);
-                    if (claim.getOwner().equals(playerName)) {
+                    if (claim.getUUID().equals(player.getUniqueId())) {
                         completions.addAll(instance.getMain().convertUUIDSetToStringSet(claim.getMembers()));
                         completions.remove(playerName);
                     }
@@ -2819,7 +2819,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 break;
             case "owner":
             case "kick":
-            	if (main.checkIfClaimExists(chunk) && main.getClaim(chunk).getOwner().equals(playerName)) {
+            	if (main.checkIfClaimExists(chunk) && main.getClaim(chunk).getUUID().equals(player.getUniqueId())) {
             		completions.addAll(Bukkit.getOnlinePlayers().stream().map(Player::getName).collect(Collectors.toList()));
             		completions.remove(playerName);
             	}

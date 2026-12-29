@@ -105,7 +105,7 @@ public class ClaimListGui implements InventoryHolder {
 	        cPlayer.setGuiPage(page);
 	        
 	        // Get claims
-	        Set<Claim> claims = new HashSet<>(filter.equals("owner") ? instance.getMain().getPlayerClaims(playerName) : instance.getMain().getClaimsWhereMemberNotOwner(player));
+	        Set<Claim> claims = new HashSet<>(filter.equals("owner") ? instance.getMain().getPlayerClaims(player.getUniqueId()) : instance.getMain().getClaimsWhereMemberNotOwner(player));
 	        List<Claim> claimList = new ArrayList<>(claims);
 	        Collections.sort(claimList, (claim1, claim2) -> claim1.getName().compareTo(claim2.getName()));
 	        claims = new LinkedHashSet<>(claimList);

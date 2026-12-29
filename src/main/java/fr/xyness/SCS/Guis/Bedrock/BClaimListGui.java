@@ -71,7 +71,7 @@ public class BClaimListGui {
 	        		Claim claim = cPlayer.getMapClaim(clickedSlot);
 	            	if(instance.getPlayerMain().checkPermPlayer(player, "scs.command.claim.tp")) {
 	            		if(claim == null) return;
-	            		if(!claim.getPermissionForPlayer("GuiTeleport",player) && !claim.getOwner().equals(player.getName())) return;
+	            		if(!claim.getPermissionForPlayer("GuiTeleport",player) && !claim.getUUID().equals(player.getUniqueId())) return;
 			        	instance.getMain().goClaim(player, cPlayer.getMapLoc(clickedSlot));
 			        	return;
 	            	}
@@ -80,7 +80,7 @@ public class BClaimListGui {
 	        });
     	
         // Get claims
-        Set<Claim> claims = new HashSet<>(filter.equals("owner") ? instance.getMain().getPlayerClaims(playerName) : instance.getMain().getClaimsWhereMemberNotOwner(player));
+        Set<Claim> claims = new HashSet<>(filter.equals("owner") ? instance.getMain().getPlayerClaims(player.getUniqueId()) : instance.getMain().getClaimsWhereMemberNotOwner(player));
         List<Claim> claimList = new ArrayList<>(claims);
         Collections.sort(claimList, (claim1, claim2) -> claim1.getName().compareTo(claim2.getName()));
         claims = new LinkedHashSet<>(claimList);

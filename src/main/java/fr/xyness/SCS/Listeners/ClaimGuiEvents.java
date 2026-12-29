@@ -873,7 +873,7 @@ public class ClaimGuiEvents implements Listener {
             	if(instance.getPlayerMain().checkPermPlayer(player, "scs.command.claim.tp")) {
             		Claim claim = cPlayer.getMapClaim(clickedSlot);
             		if(claim == null) return;
-            		if(!claim.getPermissionForPlayer("GuiTeleport",player) && !claim.getOwner().equals(player.getName())) return;
+            		if(!claim.getPermissionForPlayer("GuiTeleport",player) && !claim.getUUID().equals(player.getUniqueId())) return;
             		player.closeInventory();
 		        	instance.getMain().goClaim(player, cPlayer.getMapLoc(clickedSlot));
 		        	return;
@@ -1026,7 +1026,7 @@ public class ClaimGuiEvents implements Listener {
         	Claim claim = cPlayer.getMapClaim(clickedSlot);
         	if(event.getClick() == ClickType.LEFT) {
         		if(instance.getPlayerMain().checkPermPlayer(player, "scs.command.claim.tp")) {
-		            if(!claim.getPermissionForPlayer("GuiTeleport",player) && !claim.getOwner().equals(player.getName()) && !instance.getPlayerMain().checkPermPlayer(player, "scs.bypass.guiteleport")) return;
+		            if(!claim.getPermissionForPlayer("GuiTeleport",player) && !claim.getUUID().equals(player.getUniqueId()) && !instance.getPlayerMain().checkPermPlayer(player, "scs.bypass.guiteleport")) return;
 		            instance.executeEntitySync(player, () -> player.closeInventory());
 		        	instance.getMain().goClaim(player, cPlayer.getMapLoc(clickedSlot));
 		        	return;

@@ -99,7 +99,7 @@ public class ClaimBossBar {
                     		.replace("%name%", chunkName)
                     		.replace("%price%", instance.getMain().getPrice(String.valueOf(claim.getPrice())))
                       		.replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol"));
-                } else if (owner.equals(player.getName())) {
+                } else if (claim.getUUID().equals(player.getUniqueId())) {
                     title = instance.getLanguage().getMessage("bossbar-owner-for-sale-message",player)
                     		.replace("%owner%", owner)
                     		.replace("%name%", chunkName)
@@ -125,7 +125,7 @@ public class ClaimBossBar {
             	b.setStyle(defaultStyle);
                 if (owner.equals("*")) {
                     title = instance.getLanguage().getMessage("bossbar-protected-area-message",player).replace("%name%", chunkName);
-                } else if (owner.equals(player.getName())) {
+                } else if (claim.getUUID().equals(player.getUniqueId())) {
                     title = instance.getLanguage().getMessage("bossbar-owner-message",player).replace("%owner%", owner).replace("%name%", chunkName);
                 } else if (instance.getMain().checkMembre(claim, player)) {
                     title = instance.getLanguage().getMessage("bossbar-member-message",player)

@@ -1023,7 +1023,7 @@ public class ClaimMain {
     	UUID playerId = player.getUniqueId();
     	String playerName = player.getName();
         return listClaims.entrySet().stream()
-                .filter(entry -> !entry.getValue().getOwner().equals(playerName) && entry.getValue().getMembers().contains(playerId))
+                .filter(entry -> !playerId.equals(entry.getValue().getUUID()) && entry.getValue().getMembers().contains(playerId))
                 .map(Map.Entry::getValue)
                 .collect(Collectors.toCollection(CustomSet::new));
     }
@@ -2972,6 +2972,24 @@ public class ClaimMain {
      * @param ownerId the player's UUID
      * @return the number of chunks
      */
+    /**
+     * Whether a chunk is in one of an owner's claims, by account.
+     *
+     * @param chunk the chunk
+     * @param ownerId the owner
+     * @return true if the chunk is one of theirs
+     */
+    public boolean isChunkOwnedBy(Chunk chunk, UUID ownerId) {
+    	Claim claim = listClaims.get(chunk);
+    	return claim != null && ownerId.equals(claim.getUUID()) && getPlayerClaims(ownerId).contains(claim);
+    }
+
+    /**
+     * The number of chunks of an owner's claims.
+     *
+     * @param ownerId the owner
+     * @return the number of chunks
+     */
     public int countPlayerChunks(UUID ownerId) {
     	int count = 0;
     	for (Claim claim : new ArrayList<>(getPlayerClaims(ownerId))) {
@@ -3190,7 +3208,7 @@ public class ClaimMain {
         String owner = claim.getOwner();
         if (owner.equals("*")) {
             player.sendMessage(instance.getLanguage().getMessage("create-error-protected-area"));
-        } else if (owner.equals(player.getName())) {
+        } else if (claim.getUUID().equals(player.getUniqueId())) {
             player.sendMessage(instance.getLanguage().getMessage("create-already-yours"));
         } else {
             player.sendMessage(instance.getLanguage().getMessage("create-already-claim").replace("%player%", owner));
@@ -3525,6 +3543,26 @@ public class ClaimMain {
      *
      * @param chunk the chunk to get the owner from
      * @return the owner of the claim, or an empty string if no claim exists for the chunk
+     */
+    /**
+     * Whether two chunks are both unclaimed, or claimed by the same owner (by account: a name can be someone else's
+     * by now).
+     *
+     * @param a a chunk
+     * @param b another chunk
+     * @return true if they have the same owner
+     */
+    public boolean sameClaimOwner(Chunk a, Chunk b) {
+        Claim ca = listClaims.get(a);
+        Claim cb = listClaims.get(b);
+        return java.util.Objects.equals(ca == null ? null : ca.getUUID(), cb == null ? null : cb.getUUID());
+    }
+
+    /**
+     * Gets the owner's name of the claim at a chunk.
+     *
+     * @param chunk the chunk
+     * @return the owner's name, or an empty string if the chunk is not claimed
      */
     public String getOwnerInClaim(Chunk chunk) {
         Claim claim = listClaims.get(chunk);
@@ -5406,7 +5444,7 @@ public class ClaimMain {
             Chunk chunk = player.getLocation().getChunk();
             if (checkIfClaimExists(chunk)) {
                 String playerName = player.getName();
-                if (listClaims.get(chunk).getOwner().equals(playerName)) {
+                if (player.getUniqueId().equals(listClaims.get(chunk).getUUID())) {
                     return new Particle.DustOptions(Color.fromRGB(0, 255, 0), 1.5f);
                 } else {
                     return new Particle.DustOptions(Color.fromRGB(255, 0, 0), 1.5f);

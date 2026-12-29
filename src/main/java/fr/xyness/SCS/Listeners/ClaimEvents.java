@@ -711,7 +711,7 @@ public class ClaimEvents implements Listener {
 
 	            if (!chunk.equals(adjacentChunk)) {
 	                if (instance.getMain().checkIfClaimExists(adjacentChunk) &&
-	                    !instance.getMain().getOwnerInClaim(chunk).equals(instance.getMain().getOwnerInClaim(adjacentChunk))) {
+	                    !instance.getMain().sameClaimOwner(chunk, adjacentChunk)) {
 	                    Claim claim = instance.getMain().getClaim(adjacentChunk);
 	                    if (!claim.getPermissionForPlayer("Build", player)) {
 	                        event.setCancelled(true);
@@ -1374,7 +1374,7 @@ public class ClaimEvents implements Listener {
     	Chunk chunk = SafeChunk.of(toBlock);
     	WorldMode mode = instance.getSettings().getWorldMode(toBlock.getWorld().getName());
     	if(instance.getMain().checkIfClaimExists(chunk)) {
-    		if(instance.getMain().getOwnerInClaim(chunk).equals(instance.getMain().getOwnerInClaim(SafeChunk.of(block.getLocation())))) return;
+    		if(instance.getMain().sameClaimOwner(chunk, SafeChunk.of(block.getLocation()))) return;
     		if(instance.getMain().canPermCheck(chunk, "Liquids", "Natural")) return;
             if (block.isLiquid()) {
                 if (toBlock.getBlockData() instanceof Waterlogged) {
@@ -1447,7 +1447,7 @@ public class ClaimEvents implements Listener {
     	if(SafeChunk.of(block).equals(targetChunk)) return;
     	WorldMode mode = instance.getSettings().getWorldMode(block.getLocation().getWorld().getName());
     	if(instance.getMain().checkIfClaimExists(targetChunk)) {
-    		if(instance.getMain().getOwnerInClaim(SafeChunk.of(block.getLocation())).equals(instance.getMain().getOwnerInClaim(targetChunk))) return;
+    		if(instance.getMain().sameClaimOwner(SafeChunk.of(block.getLocation()), targetChunk)) return;
     		if(!instance.getMain().canPermCheck(targetChunk, "Redstone", "Natural")) {
     			event.setCancelled(true);
     		}
@@ -1471,7 +1471,7 @@ public class ClaimEvents implements Listener {
 	        if (neighbor.getType() == Material.AIR) continue;
 	        if (!SafeChunk.of(neighbor).equals(targetChunk)) {
                 if (instance.getMain().checkIfClaimExists(targetChunk)) {
-                	if(instance.getMain().getOwnerInClaim(SafeChunk.of(neighbor)).equals(instance.getMain().getOwnerInClaim(targetChunk))) return;
+                	if(instance.getMain().sameClaimOwner(SafeChunk.of(neighbor), targetChunk)) return;
                 	if(!instance.getMain().canPermCheck(targetChunk, "Redstone", "Natural")) {
                 		event.setNewCurrent(0);
                 	}
@@ -2095,7 +2095,7 @@ public class ClaimEvents implements Listener {
         for (BlockFace face : BlockFace.values()) {
             Block neighbor = block.getRelative(face);
             if (neighbor.getBlockPower() > 0 && !SafeChunk.of(neighbor).equals(currentChunk)) {
-            	if(instance.getMain().getOwnerInClaim(SafeChunk.of(neighbor)).equals(instance.getMain().getOwnerInClaim(currentChunk))) return false;
+            	if(instance.getMain().sameClaimOwner(SafeChunk.of(neighbor), currentChunk)) return false;
             	if(!instance.getMain().canPermCheck(currentChunk, "Redstone", "Natural")) {
             		return true;
             	}
@@ -2178,12 +2178,12 @@ public class ClaimEvents implements Listener {
      */
     private void handleAutoFly(Player player, CPlayer cPlayer, Chunk chunk, String owner) {
     	Claim claim = instance.getMain().getClaim(chunk);
-        if (cPlayer.getClaimAutofly() && (owner.equals(player.getName()) || claim != null && claim.getPermissionForPlayer("Fly", player)) && !instance.isFolia()) {
+        if (cPlayer.getClaimAutofly() && ((claim != null && claim.getUUID().equals(player.getUniqueId())) || claim != null && claim.getPermissionForPlayer("Fly", player)) && !instance.isFolia()) {
             instance.getPlayerMain().activePlayerFly(player);
             if (instance.getSettings().getBooleanSetting("claim-fly-message-auto-fly")) {
                 instance.getMain().sendMessage(player, instance.getLanguage().getMessage("fly-enabled"), "CHAT");
             }
-        } else if (claim != null && !claim.getPermissionForPlayer("Fly", player) && !owner.equals(player.getName()) && cPlayer.getClaimFly() && !instance.isFolia()) {
+        } else if (claim != null && !claim.getPermissionForPlayer("Fly", player) && !(claim != null && claim.getUUID().equals(player.getUniqueId())) && cPlayer.getClaimFly() && !instance.isFolia()) {
             instance.getPlayerMain().removePlayerFly(player);
             if (instance.getSettings().getBooleanSetting("claim-fly-message-auto-fly")) {
                 instance.getMain().sendMessage(player, instance.getLanguage().getMessage("fly-disabled"), "CHAT");
@@ -2289,7 +2289,7 @@ public class ClaimEvents implements Listener {
             	return;
             }
             
-            if (!owner.equals(player.getName())) {
+            if (!claim.getUUID().equals(player.getUniqueId())) {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }

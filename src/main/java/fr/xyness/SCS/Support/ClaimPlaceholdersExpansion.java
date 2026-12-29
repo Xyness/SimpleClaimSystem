@@ -70,7 +70,7 @@ public class ClaimPlaceholdersExpansion extends PlaceholderExpansion {
      */
     private String playerRelation(Claim claim, Player player) {
         if (claim == null) return instance.getLanguage().getMessage("claim_player-if-no-claim");
-        if (claim.getOwner().equals(player.getName())) return instance.getLanguage().getMessage("claim_player-if-owner");
+        if (claim.getUUID().equals(player.getUniqueId())) return instance.getLanguage().getMessage("claim_player-if-owner");
         if (claim.isMember(player.getUniqueId())) return instance.getLanguage().getMessage("claim_player-if-member");
         return instance.getLanguage().getMessage("claim_player-if-visitor");
     }

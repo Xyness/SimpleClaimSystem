@@ -234,7 +234,7 @@ public class UnclaimCommand implements CommandExecutor, TabCompleter {
         	return true;
         }
         
-        if (!owner.equals(player.getName())) {
+        if (!claim.getUUID().equals(player.getUniqueId())) {
         	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
             return false;
         }

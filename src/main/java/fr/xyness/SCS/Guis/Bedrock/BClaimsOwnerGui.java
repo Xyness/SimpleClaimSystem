@@ -66,7 +66,7 @@ public class BClaimsOwnerGui {
 	        	}
         		Claim claim = cPlayer.getMapClaim(clickedSlot);
         		if(instance.getPlayerMain().checkPermPlayer(player, "scs.command.claim.tp")) {
-		            if(!claim.getPermissionForPlayer("GuiTeleport",player) && !claim.getOwner().equals(player.getName()) && !instance.getPlayerMain().checkPermPlayer(player, "scs.bypass.guiteleport")) return;
+		            if(!claim.getPermissionForPlayer("GuiTeleport",player) && !claim.getUUID().equals(player.getUniqueId()) && !instance.getPlayerMain().checkPermPlayer(player, "scs.bypass.guiteleport")) return;
 		            instance.executeEntitySync(player, () -> player.closeInventory());
 		        	instance.getMain().goClaim(player, claim.getLocation());
 		        	return;
