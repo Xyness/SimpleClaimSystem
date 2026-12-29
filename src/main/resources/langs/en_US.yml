@@ -1028,4 +1028,5 @@ buy-confirm-gui: "§eThe claim §f%name%§e of §f%owner%§e (%chunks% chunks) c
 buy-price-changed: "§cThe price of this claim changed since it was shown to you: nothing was bought."
 forceunclaim-confirm: "§eThis deletes the claim §f%name%§e of §f%owner%§e for good. Type the command again within 10 seconds to do it."
 unclaim-protected-area-confirm: "§eThis deletes the protected area §f%name%§e for good. Type §f/unclaim§e again within 10 seconds to do it."
+reset-all-settings-confirm: "§eThis puts the default settings back on every one of these claims. A copy of the claims is made first (local database). Type the command again within 10 seconds to do it."
 

@@ -326,6 +326,9 @@ public class SimpleClaimSystem extends JavaPlugin {
         // Load claims system
         claimInstance.loadClaims();
 
+        // A copy of the local database once a day at most (it is never needed until it is)
+        if (!claimInstance.isClaimsLocked()) executeAsync(() -> claimInstance.dailyBackup());
+
         // Load BlueMap markers
         if (bluemapInstance != null && claimSettingsInstance.getBooleanSetting("bluemap")) {
             bluemapInstance.load();

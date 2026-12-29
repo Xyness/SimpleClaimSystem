@@ -4708,6 +4708,57 @@ public class ClaimMain {
     	buyClaim(player, claim, claim.getPrice(), onBought);
     }
 
+    /**
+     * Copies the local database (storage.db) into the backups folder before something that cannot be undone (a
+     * purge, a reset of every claim's settings), with SQLite's VACUUM INTO: a consistent copy, taken while the
+     * plugin keeps working. The 20 newest copies are kept. On MySQL nothing is copied (the server's own backups are
+     * the way there), and the answer is true.
+     *
+     * @param reason a short word for the file name ("purge", "reset-settings", "daily")
+     * @return false if the copy was asked for and failed: the caller then does not go on
+     */
+    public boolean backupLocalDatabase(String reason) {
+    	if (instance.getSettings().getBooleanSetting("database")) {
+    		instance.getLogger().info("Before " + reason + ": the claims are in MySQL, no copy is made by the plugin.");
+    		return true;
+    	}
+    	File dir = new File(instance.getDataFolder(), "backups");
+    	if (!dir.isDirectory() && !dir.mkdirs()) {
+    		instance.getLogger().severe("Could not create the backups folder: " + dir);
+    		return false;
+    	}
+    	String stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
+    	File target = new File(dir, "storage-" + reason + "-" + stamp + ".db");
+    	try (Connection connection = instance.getDataSource().getConnection(); Statement stmt = connection.createStatement()) {
+    		stmt.executeUpdate("VACUUM INTO '" + target.getAbsolutePath().replace("'", "''") + "'");
+    	} catch (SQLException e) {
+    		instance.getLogger().severe("Could not copy the claims before " + reason + ": " + e.getMessage());
+    		target.delete();
+    		return false;
+    	}
+    	instance.getLogger().info("The claims were copied before " + reason + ": backups/" + target.getName());
+    	File[] copies = dir.listFiles((d, n) -> n.startsWith("storage-") && n.endsWith(".db"));
+    	if (copies != null && copies.length > 20) {
+    		Arrays.sort(copies, Comparator.comparingLong(File::lastModified));
+    		for (int k = 0; k < copies.length - 20; k++) copies[k].delete();
+    	}
+    	return true;
+    }
+
+    /**
+     * A copy of the local database once a day at most, taken when the plugin starts (servers restart often): the
+     * newest daily copy older than 20 hours, or none, means a new one.
+     */
+    public void dailyBackup() {
+    	if (instance.getSettings().getBooleanSetting("database")) return;
+    	File dir = new File(instance.getDataFolder(), "backups");
+    	File[] daily = dir.listFiles((d, n) -> n.startsWith("storage-daily-") && n.endsWith(".db"));
+    	long newest = 0;
+    	if (daily != null) for (File f : daily) newest = Math.max(newest, f.lastModified());
+    	if (System.currentTimeMillis() - newest < 20L * 3600 * 1000) return;
+    	backupLocalDatabase("daily");
+    }
+
     /** Commands waiting to be typed again to be confirmed, by who and what ("<sender>|<action>"), until when. */
     private final Map<String, Long> pendingRepeats = new ConcurrentHashMap<>();
 

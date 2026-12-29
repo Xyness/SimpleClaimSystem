@@ -19,6 +19,7 @@ import fr.xyness.SCS.SimpleClaimSystem;
 import fr.xyness.SCS.Commands.ClaimCommand;
 import fr.xyness.SCS.Commands.UnclaimCommand;
 import fr.xyness.SCS.Config.ClaimGuis;
+import fr.xyness.SCS.Config.ClaimPurge;
 import fr.xyness.SCS.Guis.ChunkConfirmationGui;
 import fr.xyness.SCS.Guis.ClaimBansGui;
 import fr.xyness.SCS.Guis.ClaimChunksGui;
@@ -1110,7 +1111,9 @@ public class ClaimGuiEvents implements Listener {
         		// No purge without its settings: auto-purge is off in config.yml, or its duration is not valid.
         		player.sendMessage("§cThe purge is off: turn on auto-purge in config.yml with a valid auto-purge-time-without-login.");
         	} else {
-        		instance.getAutopurge().purgeClaims(player);
+        		// Off the server thread: the claims are copied first
+        		ClaimPurge purge = instance.getAutopurge();
+        		instance.executeAsync(() -> purge.purgeClaims(player));
         	}
         	player.closeInventory();
         	return;

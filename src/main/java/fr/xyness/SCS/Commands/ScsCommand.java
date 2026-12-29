@@ -172,7 +172,10 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
     		return;
     	}
     	if(args[0].equalsIgnoreCase("reset-all-player-claims-settings")) {
-    		instance.getMain().resetAllPlayerClaimsSettings()
+    		// Typed again within 10 seconds, then the claims copied, then reset
+    		if (!instance.getMain().confirmByRepeat(sender, "reset-all-player-claims-settings", instance.getLanguage().getMessage("reset-all-settings-confirm"))) return;
+    		instance.supplyAsync(() -> instance.getMain().backupLocalDatabase("reset-settings"))
+    			.thenCompose(copied -> copied ? instance.getMain().resetAllPlayerClaimsSettings() : java.util.concurrent.CompletableFuture.completedFuture(false))
     			.thenAccept(success -> {
     				if (success) {
     					sender.sendMessage(instance.getLanguage().getMessage("reset-of-player-claims-settings-successful"));
@@ -188,7 +191,10 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
     		return;
     	}
     	if(args[0].equalsIgnoreCase("reset-all-admin-claims-settings")) {
-    		instance.getMain().resetAllOwnerClaimsSettings("*")
+    		// Typed again within 10 seconds, then the claims copied, then reset
+    		if (!instance.getMain().confirmByRepeat(sender, "reset-all-admin-claims-settings", instance.getLanguage().getMessage("reset-all-settings-confirm"))) return;
+    		instance.supplyAsync(() -> instance.getMain().backupLocalDatabase("reset-settings"))
+    			.thenCompose(copied -> copied ? instance.getMain().resetAllOwnerClaimsSettings("*") : java.util.concurrent.CompletableFuture.completedFuture(false))
     			.thenAccept(success ->{
     				if (success) {
     					sender.sendMessage(instance.getLanguage().getMessage("reset-of-admin-claims-settings-successful"));

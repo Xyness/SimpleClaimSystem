@@ -1,6 +1,8 @@
 package fr.xyness.SCS.Config;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -12,6 +14,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 
+import fr.xyness.SCS.ClaimMain;
 import fr.xyness.SCS.SimpleClaimSystem;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 
@@ -175,14 +178,23 @@ public class ClaimPurge {
      */
     private Map<String, String> purgeOwners() {
         Map<String, String> players = new HashMap<>();
+        List<UUID> owners = new ArrayList<>();
         for (UUID uuid : instance.getMain().getClaimsOwnersUUID()) {
+        	if (ClaimMain.SERVER_UUID.equals(uuid)) continue;
         	OfflinePlayer p = Bukkit.getOfflinePlayer(uuid);
-            if (hasBeenOfflineFor(p)) {
-                int nb = instance.getMain().getPlayerClaimsCount(uuid);
-                String name = instance.getMain().getPlayerClaims(uuid).stream().findFirst().map(c -> c.getOwner()).orElse(uuid.toString());
-                players.put(name, String.valueOf(nb));
-                instance.getMain().deleteAllClaims(uuid);
-            }
+            if (hasBeenOfflineFor(p)) owners.add(uuid);
+        }
+        if (owners.isEmpty()) return players;
+        // A copy of the claims first: a purge cannot be undone otherwise. No copy, no purge.
+        if (!instance.getMain().backupLocalDatabase("purge")) {
+        	instance.getLogger().severe("Auto-purge skipped: the claims could not be copied first.");
+        	return players;
+        }
+        for (UUID uuid : owners) {
+            int nb = instance.getMain().getPlayerClaimsCount(uuid);
+            String name = instance.getMain().getPlayerClaims(uuid).stream().findFirst().map(c -> c.getOwner()).orElse(uuid.toString());
+            players.put(name, String.valueOf(nb));
+            instance.getMain().deleteAllClaims(uuid);
         }
         return players;
     }
