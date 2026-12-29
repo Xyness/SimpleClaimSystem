@@ -116,11 +116,11 @@ public class ClaimPlaceholdersExpansion extends PlaceholderExpansion {
                 case "player_remain_chunks":
                     int max_chunks = cPlayer.getMaxChunksTotal();
                     if (max_chunks == 0) return "∞";
-                    int remainingChunks = max_chunks - instance.getMain().getAllChunksFromAllClaims(player.getName()).size();
+                    int remainingChunks = max_chunks - instance.getMain().countPlayerChunks(player.getUniqueId());
                     return remainingChunks >= 0 ? String.valueOf(remainingChunks) : "0";
 
                 case "player_chunks_count":
-                    return String.valueOf(instance.getMain().getAllChunksFromAllClaims(player.getName()).size());
+                    return String.valueOf(instance.getMain().countPlayerChunks(player.getUniqueId()));
 
                 case "player_max_radius_claims":
                     int maxRadiusClaims = cPlayer.getMaxRadiusClaims();
