@@ -36,6 +36,15 @@ import fr.xyness.SCS.Types.WorldMode;
  */
 public class ClaimSettings {
 
+    /**
+     * Hash sets of the lists below, for the checks made at each interaction (the lists were searched one by one).
+     * Replaced as a whole each time their list is set.
+     */
+    private volatile Set<Material> restrictedItemsLookup = new HashSet<>();
+    private volatile Set<Material> restrictedInteractBlocksLookup = new HashSet<>();
+    private volatile Set<EntityType> restrictedEntityTypeLookup = new HashSet<>();
+    private volatile Set<Material> specialBlocksLookup = new HashSet<>();
+
     /** List of restricted items. */
     private List<Material> restrictedItems = new ArrayList<>();
     
@@ -111,6 +120,10 @@ public class ClaimSettings {
     public void clearAll() {
         restrictedItems.clear();
         restrictedInteractBlocks.clear();
+        restrictedItemsLookup = new HashSet<>();
+        restrictedInteractBlocksLookup = new HashSet<>();
+        restrictedEntityTypeLookup = new HashSet<>();
+        specialBlocksLookup = new HashSet<>();
         containerTypes.clear();
         restrictedEntityType.clear();
         ignoredEntityTypes.clear();
@@ -225,7 +238,7 @@ public class ClaimSettings {
      * @return true if the material is a restricted container, false otherwise.
      */
     public boolean isRestrictedContainer(Material item) {
-        return restrictedInteractBlocks.contains(item);
+        return restrictedInteractBlocksLookup.contains(item);
     }
     
     /**
@@ -238,7 +251,7 @@ public class ClaimSettings {
      */
     public boolean isRestrictedContainer(Block block) {
         Material type = block.getType();
-        if (restrictedInteractBlocks.contains(type)) return true;
+        if (restrictedInteractBlocksLookup.contains(type)) return true;
         if (!protectAllContainers) return false;
         Boolean known = containerTypes.get(type);
         if (known == null) {
@@ -282,7 +295,7 @@ public class ClaimSettings {
      * @return true if it is checked.
      */
     public boolean protectsLecternBooks() {
-    	return protectAllContainers || restrictedInteractBlocks.contains(Material.LECTERN);
+    	return protectAllContainers || restrictedInteractBlocksLookup.contains(Material.LECTERN);
     }
     
     /**
@@ -302,7 +315,7 @@ public class ClaimSettings {
      * @return true if the entity type is restricted, false otherwise.
      */
     public boolean isRestrictedEntityType(EntityType e) {
-        return restrictedEntityType.contains(e);
+        return restrictedEntityTypeLookup.contains(e);
     }
     
     /**
@@ -316,7 +329,7 @@ public class ClaimSettings {
     public boolean isRestrictedEntity(Entity entity) {
         if (entity instanceof Player) return false;
         EntityType type = entity.getType();
-        if (restrictedEntityType.contains(type)) return true;
+        if (restrictedEntityTypeLookup.contains(type)) return true;
         if (!protectEntitiesByCategory || ignoredEntityTypes.contains(type)) return false;
         // An NPC of another plugin (Citizens marks them) is the server's, not something visitors would take.
         if (entity.hasMetadata("NPC")) return false;
@@ -393,7 +406,7 @@ public class ClaimSettings {
      * @return true if the material is a restricted item, false otherwise.
      */
     public boolean isRestrictedItem(Material item) {
-        return restrictedItems.contains(item);
+        return restrictedItemsLookup.contains(item);
     }
     
     /**
@@ -423,7 +436,7 @@ public class ClaimSettings {
      * @return true if the material is a special block, false otherwise.
      */
     public boolean isSpecialBlock(Material item) {
-        return specialBlocks.contains(item);
+        return specialBlocksLookup.contains(item);
     }
 
     /**
@@ -660,6 +673,7 @@ public class ClaimSettings {
             .map(Material::matchMaterial)
             .filter(Objects::nonNull)
             .forEach(restrictedItems::add);
+        restrictedItemsLookup = new HashSet<>(restrictedItems);
     }
 
     /**
@@ -673,6 +687,7 @@ public class ClaimSettings {
             .map(Material::matchMaterial)
             .filter(Objects::nonNull)
             .forEach(restrictedInteractBlocks::add);
+        restrictedInteractBlocksLookup = new HashSet<>(restrictedInteractBlocks);
     }
 
     /**
@@ -686,6 +701,7 @@ public class ClaimSettings {
         mat.forEach(name -> entityTypes(name).forEach(type -> {
         	if (!restrictedEntityType.contains(type)) restrictedEntityType.add(type);
         }));
+        restrictedEntityTypeLookup = new HashSet<>(restrictedEntityType);
     }
 
     /**
@@ -699,6 +715,7 @@ public class ClaimSettings {
             .map(Material::matchMaterial)
             .filter(Objects::nonNull)
             .forEach(specialBlocks::add);
+        specialBlocksLookup = new HashSet<>(specialBlocks);
     }
 
     /**
