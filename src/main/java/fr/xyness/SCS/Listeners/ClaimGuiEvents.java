@@ -625,7 +625,7 @@ public class ClaimGuiEvents implements Listener {
         	            int page = cPlayer.getGuiPage();
         	        	new ClaimMembersGui(player,claim,page,instance);
         	        	instance.executeEntitySync(player, () -> player.sendMessage(message));
-                        Player target = Bukkit.getPlayer(targetName);
+                        Player target = Bukkit.getPlayerExact(targetName);
                         if(target != null && target.isOnline()) {
                         	instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("remove-claim-player").replace("%claim-name%", claim.getName()).replace("%owner%", playerName)));
                         }
@@ -809,7 +809,7 @@ public class ClaimGuiEvents implements Listener {
         				instance.executeEntitySync(player, () -> player.sendMessage(message));
         	            int page = cPlayer.getGuiPage();
         	        	new ClaimBansGui(player,claim,page,instance);
-                        Player target = Bukkit.getPlayer(targetName);
+                        Player target = Bukkit.getPlayerExact(targetName);
         		        if (target != null && target.isOnline()) {
         		        	instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("unbanned-claim-player").replace("%owner%", playerName).replace("%claim-name%", claim.getName())));
         		        }
@@ -1178,7 +1178,7 @@ public class ClaimGuiEvents implements Listener {
 	    				if(success) {
 	        				new AdminGestionClaimsGui(player,1,filter,instance);
 	        				instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("player-unclaim-other-all-claim-aclaim").replace("%player%", target)));
-	        				Player pTarget = Bukkit.getPlayer(target);
+	        				Player pTarget = Bukkit.getPlayerExact(target);
 	        				if(pTarget != null) {
 	        					instance.executeEntitySync(pTarget, () -> pTarget.sendMessage(instance.getLanguage().getMessage("player-all-claim-unclaimed-by-admin").replace("%player%", player.getName())));
 	        				}
@@ -1254,7 +1254,7 @@ public class ClaimGuiEvents implements Listener {
 				.thenAccept(success -> {
 					if (success) {
 						instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("player-unclaim-other-claim-aclaim").replace("%name%", claim_name).replace("%player%", owner)));
-        				Player target = Bukkit.getPlayer(owner);
+        				Player target = Bukkit.getPlayerExact(owner);
         				if(target != null) {
         					instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("player-claim-unclaimed-by-admin").replace("%name%", claim_name).replace("%player%", player.getName())));
         				}
@@ -1429,7 +1429,7 @@ public class ClaimGuiEvents implements Listener {
     					instance.executeEntitySync(player, () -> player.sendMessage(message));
                         int page = cPlayer.getGuiPage();
                     	new AdminGestionClaimMembersGui(player,claim,page,instance);
-            			Player target = Bukkit.getPlayer(targetName);
+            			Player target = Bukkit.getPlayerExact(targetName);
             			if(target != null && target.isOnline()) {
             				instance.executeEntitySync(target, () -> target.sendMessage(targetMessage));
             			}
@@ -1494,7 +1494,7 @@ public class ClaimGuiEvents implements Listener {
     					instance.executeEntitySync(player, () -> player.sendMessage(message));
                         int page = cPlayer.getGuiPage();
                     	new AdminGestionClaimBansGui(player,claim,page,instance);
-            			Player target = Bukkit.getPlayer(targetName);
+            			Player target = Bukkit.getPlayerExact(targetName);
             			if(target != null && target.isOnline()) {
             				instance.executeEntitySync(target, () -> target.sendMessage(targetMessage));
             			}

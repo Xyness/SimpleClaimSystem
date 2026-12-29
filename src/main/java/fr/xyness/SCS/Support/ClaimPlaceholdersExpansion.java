@@ -174,7 +174,7 @@ public class ClaimPlaceholdersExpansion extends PlaceholderExpansion {
                     if (claim != null) {
                         Set<String> members = instance.getMain().convertUUIDSetToStringSet(claim.getMembers());
                         long onlineMembers = members.stream()
-                                .filter(member -> Bukkit.getPlayer(member) != null)
+                                .filter(member -> Bukkit.getPlayerExact(member) != null)
                                 .count();
                         return String.valueOf(onlineMembers);
                     }

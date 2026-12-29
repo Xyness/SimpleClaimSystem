@@ -56,7 +56,7 @@ public class PaperClaimEvents implements Listener {
 			String msg = instance.getLanguage().getMessage("chat-format").replace("%player%",playerName).replace("%message%", PlainTextComponentSerializer.plainText().serialize(event.originalMessage()));
 			player.sendMessage(msg);
 			for(String p : instance.getMain().getAllMembersWithPlayerParallel(playerName)) {
-				Player target = Bukkit.getPlayer(p);
+				Player target = Bukkit.getPlayerExact(p);
 				if(target != null && target.isOnline()) {
 					target.sendMessage(msg);
 				}

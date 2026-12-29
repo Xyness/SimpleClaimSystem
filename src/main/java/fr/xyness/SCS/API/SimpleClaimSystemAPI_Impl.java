@@ -179,7 +179,7 @@ public class SimpleClaimSystemAPI_Impl implements SimpleClaimSystemAPI {
 
     @Override
     public void kickPlayerFromClaim(Claim claim, String targetPlayerName) {
-        Player target = Bukkit.getPlayer(targetPlayerName);
+        Player target = Bukkit.getPlayerExact(targetPlayerName);
         if (target != null && target.isOnline()) {
             if (claim.getChunks().contains(target.getLocation().getChunk())) {
                 List<World> worlds = Bukkit.getWorlds();
@@ -192,7 +192,7 @@ public class SimpleClaimSystemAPI_Impl implements SimpleClaimSystemAPI {
 
     @Override
     public void kickPlayerFromAllClaims(String owner, String targetPlayerName) {
-        Player target = Bukkit.getPlayer(targetPlayerName);
+        Player target = Bukkit.getPlayerExact(targetPlayerName);
         if (target != null && target.isOnline()) {
             Set<Chunk> chunks = instance.getMain().getAllChunksFromAllClaims(owner);
             if (chunks.contains(target.getLocation().getChunk())) {

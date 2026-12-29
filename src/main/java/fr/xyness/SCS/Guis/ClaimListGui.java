@@ -301,7 +301,7 @@ public class ClaimListGui implements InventoryHolder {
         int i = 0;
         for (String membre : members) {
         	if(membre == null) continue;
-            Player p = Bukkit.getPlayer(membre);
+            Player p = Bukkit.getPlayerExact(membre);
             String fac = p != null ? "§a" + membre : "§c" + membre;
             membersList.append(fac);
             if (i < members.size() - 1) {
@@ -330,7 +330,7 @@ public class ClaimListGui implements InventoryHolder {
         int i = 0;
         for (String ban : bans) {
         	if(ban == null) continue;
-            Player player = Bukkit.getPlayer(ban);
+            Player player = Bukkit.getPlayerExact(ban);
             String banName = player != null ? "§a" + ban : "§c" + ban;
             bansList.append(banName);
             if (i < bans.size() - 1) {

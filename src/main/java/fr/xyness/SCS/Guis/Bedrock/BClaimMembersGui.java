@@ -69,7 +69,7 @@ public class BClaimMembersGui {
 	            		.thenAccept(success -> {
 	            			if (success) {
 	            	        	instance.executeEntitySync(player, () -> player.sendMessage(message));
-	                            Player target = Bukkit.getPlayer(member);
+	                            Player target = Bukkit.getPlayerExact(member);
 	                            if(target != null && target.isOnline()) {
 	                            	instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("remove-claim-player").replace("%claim-name%", claim.getName()).replace("%owner%", member)));
 	                            }

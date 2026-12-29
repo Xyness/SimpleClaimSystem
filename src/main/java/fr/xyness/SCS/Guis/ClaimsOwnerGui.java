@@ -315,7 +315,7 @@ public class ClaimsOwnerGui implements InventoryHolder {
         int i = 0;
         for (String member : members) {
         	if(member == null) continue;
-            Player player = Bukkit.getPlayer(member);
+            Player player = Bukkit.getPlayerExact(member);
             String memberName = player != null ? "§a" + member : "§c" + member;
             membersList.append(memberName);
             if (i < members.size() - 1) {

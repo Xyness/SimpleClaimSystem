@@ -69,7 +69,7 @@ public class BClaimBansGui {
 	            		.thenAccept(success -> {
 	            			if (success) {
 	            				instance.executeEntitySync(player, () -> player.sendMessage(message));
-	                            Player target = Bukkit.getPlayer(banned);
+	                            Player target = Bukkit.getPlayerExact(banned);
 	            		        if (target != null && target.isOnline()) {
 	            		        	instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("unbanned-claim-player").replace("%owner%", player.getName()).replace("%claim-name%", claim.getName())));
 	            		        }

@@ -433,7 +433,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 	player.sendMessage(instance.getLanguage().getMessage("player-has-no-claim"));
                     return;
                 }
-                Player target = Bukkit.getPlayer(args[2]);
+                Player target = Bukkit.getPlayerExact(args[2]);
                 if(target == null) {
                 	player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
                 	return;
@@ -458,7 +458,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("claim-player-not-found"));
                 return;
             }
-            Player target = Bukkit.getPlayer(args[2]);
+            Player target = Bukkit.getPlayerExact(args[2]);
             if(target == null) {
             	player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
             	return;
@@ -489,7 +489,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 	player.sendMessage(instance.getLanguage().getMessage("player-has-no-claim"));
                     return;
                 }
-                Player target = Bukkit.getPlayer(args[2]);
+                Player target = Bukkit.getPlayerExact(args[2]);
                 String[] targetName = {""};
                 
                 // Create runnable
@@ -548,7 +548,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("claim-player-not-found"));
                 return;
             }
-            Player target = Bukkit.getPlayer(args[2]);
+            Player target = Bukkit.getPlayerExact(args[2]);
             String[] targetName = {""};
             
             // Create runnable
@@ -618,7 +618,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 	player.sendMessage(instance.getLanguage().getMessage("player-has-no-claim"));
                     return;
                 }
-                Player target = Bukkit.getPlayer(args[2]);
+                Player target = Bukkit.getPlayerExact(args[2]);
                 String[] targetName = {""};
                 
                 // Create runnable
@@ -672,7 +672,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             		if (success) {
                         String message = instance.getLanguage().getMessage("remove-ban-success").replace("%player%", targetName).replace("%claim-name%", claim.getName());
                         instance.executeEntitySync(player, () ->  player.sendMessage(message));
-                        Player target = Bukkit.getPlayer(targetName);
+                        Player target = Bukkit.getPlayerExact(targetName);
         		        if (target != null && target.isOnline()) {
         		        	instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("unbanned-claim-player").replace("%owner%", playerName).replace("%claim-name%", claim.getName())));
         		        }
@@ -703,7 +703,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                         return;
                     }
                 }
-                Player target = Bukkit.getPlayer(args[2]);
+                Player target = Bukkit.getPlayerExact(args[2]);
                 if(instance.getSettings().getBooleanSetting("claim-invitations-system")) {
                 	
                 	if(target == null) {
@@ -821,7 +821,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("cant-add-member-anymore"));
                 return;
             }
-            Player target = Bukkit.getPlayer(args[2]);
+            Player target = Bukkit.getPlayerExact(args[2]);
             if(instance.getSettings().getBooleanSetting("claim-invitations-system")) {
             	
             	if(target == null) {
@@ -958,7 +958,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 		if (success) {
                             String message = instance.getLanguage().getMessage("remove-member-success").replace("%player%", targetName).replace("%claim-name%", instance.getLanguage().getMessage("all-your-claims-title"));
                             instance.executeEntitySync(player, () -> player.sendMessage(message));
-                            Player target = Bukkit.getPlayer(targetName);
+                            Player target = Bukkit.getPlayerExact(targetName);
                             if(target != null && target.isOnline()) {
                             	instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("remove-all-claim-player").replace("%owner%", playerName)));
                             }
@@ -994,7 +994,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             		if (success) {
                         String message = instance.getLanguage().getMessage("remove-member-success").replace("%player%", realName).replace("%claim-name%", claim.getName());
                         instance.executeEntitySync(player, () -> player.sendMessage(message));
-                        Player target = Bukkit.getPlayer(realName);
+                        Player target = Bukkit.getPlayerExact(realName);
                         if(target != null && target.isOnline()) {
                         	instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("remove-claim-player").replace("%claim-name%", claim.getName()).replace("%owner%", playerName)));
                         }
@@ -1019,7 +1019,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 	player.sendMessage(instance.getLanguage().getMessage("player-has-no-claim"));
                     return;
                 }
-                Player target = Bukkit.getPlayer(args[2]);
+                Player target = Bukkit.getPlayerExact(args[2]);
                 if (target == null) {
                     player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
                     return;
@@ -1064,7 +1064,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("claim-player-not-found"));
                 return;
             }
-            Player target = Bukkit.getPlayer(args[2]);
+            Player target = Bukkit.getPlayerExact(args[2]);
             if (target == null) {
                 player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
                 return;
@@ -1171,7 +1171,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("player-invitations-system-off"));
             	return;
     		}
-    		Player target = Bukkit.getPlayer(args[1]);
+    		Player target = Bukkit.getPlayerExact(args[1]);
     		if(target == null) {
             	player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[1]));
             	return;
@@ -1201,7 +1201,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("player-invitations-system-off"));
             	return;
     		}
-    		Player sender = Bukkit.getPlayer(args[1]);
+    		Player sender = Bukkit.getPlayerExact(args[1]);
     		if(sender == null) {
             	player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[1]));
             	return;
@@ -1268,7 +1268,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("player-invitations-system-off"));
             	return;
     		}
-    		Player sender = Bukkit.getPlayer(args[1]);
+    		Player sender = Bukkit.getPlayerExact(args[1]);
     		if(sender == null) {
             	player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[1]));
             	return;
@@ -1426,7 +1426,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
-            Player target = Bukkit.getPlayer(args[1]);
+            Player target = Bukkit.getPlayerExact(args[1]);
             if(target == null) {
             	player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[1]));
             	return;
@@ -1463,7 +1463,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
-            Player target = Bukkit.getPlayer(args[1]);
+            Player target = Bukkit.getPlayerExact(args[1]);
             String[] targetName = {""};
             
             // Create runnable
@@ -1549,7 +1549,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	.thenAccept(success -> {
             		if (success) {
             			instance.executeEntitySync(player, () -> player.sendMessage(message));
-                        Player target = Bukkit.getPlayer(targetName);
+                        Player target = Bukkit.getPlayerExact(targetName);
         		        if (target != null && target.isOnline()) {
         		        	instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("unbanned-claim-player").replace("%owner%", playerName).replace("%claim-name%", claim.getName())));
         		        }
@@ -1580,7 +1580,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
                 return;
             }
-            Player target = Bukkit.getPlayer(args[1]);
+            Player target = Bukkit.getPlayerExact(args[1]);
             if (target == null) {
                 player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[1]));
                 return;
@@ -1650,7 +1650,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	.thenAccept(success -> {
             		if (success) {
             			instance.executeEntitySync(player, () -> player.sendMessage(message));
-                        Player target = Bukkit.getPlayer(realName);
+                        Player target = Bukkit.getPlayerExact(realName);
                         if(target != null && target.isOnline()) {
                         	instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("remove-claim-player").replace("%claim-name%", claim.getName()).replace("%owner%", playerName)));
                         }
@@ -1686,7 +1686,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 return;
             }
             
-            Player target = Bukkit.getPlayer(args[1]);
+            Player target = Bukkit.getPlayerExact(args[1]);
             if(instance.getSettings().getBooleanSetting("claim-invitations-system")) {
             	
             	if(target == null) {
@@ -1817,7 +1817,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("world-disabled").replace("%world%", instance.getSettings().getWorldAliase(world)));
                 return;
             }
-            Player target = Bukkit.getPlayer(args[1]);
+            Player target = Bukkit.getPlayerExact(args[1]);
             UUID[] uuid = {null};
             
             // Create runnable

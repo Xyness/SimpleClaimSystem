@@ -962,7 +962,7 @@ public class ClaimMain {
         return playerClaims.values().stream()
                 .flatMap(Set::stream) 
                 .filter(claim -> {
-                    Player player = Bukkit.getPlayer(claim.getOwner());
+                    Player player = Bukkit.getPlayerExact(claim.getOwner());
                     return player != null && player.isOnline() && !claim.getUUID().equals(SERVER_UUID);
                 })
                 .collect(Collectors.toConcurrentMap(
@@ -1002,7 +1002,7 @@ public class ClaimMain {
         return playerClaims.values().stream()
                 .flatMap(Set::stream)
                 .filter(claim -> {
-                    Player player = Bukkit.getPlayer(claim.getOwner());
+                    Player player = Bukkit.getPlayerExact(claim.getOwner());
                     return player == null && !claim.getUUID().equals(SERVER_UUID);
                 })
                 .collect(Collectors.toConcurrentMap(
@@ -4948,7 +4948,7 @@ public class ClaimMain {
 	            // Set uuid of the old owner, and update their claims count if online
 	            UUID uuid_real = instance.getPlayerMain().getPlayerUUID(oldOwner);
 	            if(!oldOwner.equals("*")) {
-		            Player ownerP = Bukkit.getPlayer(oldOwner);
+		            Player ownerP = Bukkit.getPlayerExact(oldOwner);
 		            if (ownerP != null && ownerP.isOnline()) {
 		                CPlayer cOwner = instance.getPlayerMain().getCPlayer(uuid_real);
 		                cOwner.setClaimsCount(cOwner.getClaimsCount() - claims.size());
@@ -4964,7 +4964,7 @@ public class ClaimMain {
 	            // Update the claims count of new owner if online, and set the new owner to him
 	            UUID uuidNewOwner = instance.getPlayerMain().getPlayerUUID(newOwner);
 	            String uuid_new_owner = uuidNewOwner.toString();
-	            Player player = Bukkit.getPlayer(newOwner);
+	            Player player = Bukkit.getPlayerExact(newOwner);
 	            if (player != null && player.isOnline()) {
 	                CPlayer cTarget = instance.getPlayerMain().getCPlayer(uuidNewOwner);
 	                cTarget.setClaimsCount(cTarget.getClaimsCount() + claims.size());
@@ -5238,7 +5238,7 @@ public class ClaimMain {
 	            String uuid_string = uuid.toString();
 	            String owner = claim1.getOwner();
 	            if(!owner.equals("*")) {
-		            Player player = Bukkit.getPlayer(owner);
+		            Player player = Bukkit.getPlayerExact(owner);
 		            if(player != null && player.isOnline()) {
 		            	// Update claims count of player
 			            CPlayer cPlayer = instance.getPlayerMain().getCPlayer(uuid);

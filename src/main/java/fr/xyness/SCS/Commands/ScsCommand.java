@@ -260,7 +260,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
     	if(sender instanceof Player) {
     		Player player = (Player) sender;
     		if(args[0].equalsIgnoreCase("setowner")) {
-                Player target = Bukkit.getPlayer(args[1]);
+                Player target = Bukkit.getPlayerExact(args[1]);
                 String[] targetName = {""};
                 
                 // Create runnable
@@ -340,7 +340,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
     	if(sender instanceof Player) {
     		Player player = (Player) sender;
     		if(args[0].equalsIgnoreCase("setowner")) {
-                Player target = Bukkit.getPlayer(args[1]);
+                Player target = Bukkit.getPlayerExact(args[1]);
                 String[] targetName = {""};
                 UUID[] uuid = {null};
                 
@@ -354,7 +354,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
             			if(args[2].equals("*")) {
             				
                 			// Check new owner
-                            Player newOwner = Bukkit.getPlayer(args[3]);
+                            Player newOwner = Bukkit.getPlayerExact(args[3]);
                             String[] ownerName = {""};
                             
                             Runnable subtask = () -> {
@@ -395,7 +395,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 			}
                 			
                 			// Check new owner
-                            Player newOwner = Bukkit.getPlayer(args[3]);
+                            Player newOwner = Bukkit.getPlayerExact(args[3]);
                             String[] ownerName = {""};
                             
                             // Create runnable
@@ -501,7 +501,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
         					.thenAccept(success -> {
         						if(success) {
                 					player.sendMessage(instance.getLanguage().getMessage("player-unclaim-other-all-claim-aclaim").replace("%player%", args[2]));
-                    				Player target = Bukkit.getPlayer(args[2]);
+                    				Player target = Bukkit.getPlayerExact(args[2]);
                     				if(target != null) {
                     					target.sendMessage(instance.getLanguage().getMessage("player-all-claim-unclaimed-by-admin").replace("%player%", player.getName()));
                     				}
@@ -527,7 +527,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 				.thenAccept(success -> {
                 					if (success) {
                         				player.sendMessage(instance.getLanguage().getMessage("player-unclaim-other-claim-aclaim").replace("%name%", args[3]).replace("%player%", args[2]));
-                        				Player target = Bukkit.getPlayer(args[2]);
+                        				Player target = Bukkit.getPlayerExact(args[2]);
                         				if(target != null) {
                         					target.sendMessage(instance.getLanguage().getMessage("player-claim-unclaimed-by-admin").replace("%name%", args[3]).replace("%player%", player.getName()));
                         				}
@@ -957,7 +957,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 return;
         	}
         	if(args[1].equalsIgnoreCase("add-limit")) {
-    			Player target = Bukkit.getPlayer(args[2]);
+    			Player target = Bukkit.getPlayerExact(args[2]);
     			if(target == null) {
     				sender.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
     				return;
@@ -993,7 +993,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 return;
         	}
         	if(args[1].equalsIgnoreCase("add-radius")) {
-    			Player target = Bukkit.getPlayer(args[2]);
+    			Player target = Bukkit.getPlayerExact(args[2]);
     			if(target == null) {
     				sender.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
     				return;
@@ -1029,7 +1029,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 return;
         	}
         	if(args[1].equalsIgnoreCase("add-members")) {
-    			Player target = Bukkit.getPlayer(args[2]);
+    			Player target = Bukkit.getPlayerExact(args[2]);
     			if(target == null) {
     				sender.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
     				return;
@@ -1065,7 +1065,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 return;
         	}
         	if(args[1].equalsIgnoreCase("add-chunks-per-claim")) {
-    			Player target = Bukkit.getPlayer(args[2]);
+    			Player target = Bukkit.getPlayerExact(args[2]);
     			if(target == null) {
     				sender.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
     				return;
@@ -1101,7 +1101,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 return;
         	}
         	if(args[1].equalsIgnoreCase("add-chunks-total")) {
-    			Player target = Bukkit.getPlayer(args[2]);
+    			Player target = Bukkit.getPlayerExact(args[2]);
     			if(target == null) {
     				sender.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
     				return;

@@ -312,7 +312,7 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
         			player.sendMessage(instance.getLanguage().getMessage("no-admin-claim"));
         			return;
         		}
-                Player target = Bukkit.getPlayer(args[2]);
+                Player target = Bukkit.getPlayerExact(args[2]);
                 if(target == null) {
                 	player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
                 	return;
@@ -337,7 +337,7 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("claim-player-not-found"));
                 return;
             }
-            Player target = Bukkit.getPlayer(args[2]);
+            Player target = Bukkit.getPlayerExact(args[2]);
             if(target == null) {
             	player.sendMessage(instance.getLanguage().getMessage("player-not-online").replace("%player%", args[2]));
             	return;
@@ -364,7 +364,7 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
         			player.sendMessage(instance.getLanguage().getMessage("no-admin-claim"));
         			return;
         		}
-    			Player target = Bukkit.getPlayer(args[2]);
+    			Player target = Bukkit.getPlayerExact(args[2]);
     			String[] targetName = {""};
     			
     			// Create runnable
@@ -422,7 +422,7 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
     			player.sendMessage(instance.getLanguage().getMessage("claim-player-not-found"));
     			return;
     		}
-			Player target = Bukkit.getPlayer(args[2]);
+			Player target = Bukkit.getPlayerExact(args[2]);
 			String[] targetName = {""};
 			
 			Runnable task = () -> {
@@ -503,7 +503,7 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
     			.thenAccept(success -> {
     				if (success) {
     					instance.executeEntitySync(player, () -> player.sendMessage(message));
-                        Player target = Bukkit.getPlayer(targetName);
+                        Player target = Bukkit.getPlayerExact(targetName);
         		        if (target != null && target.isOnline()) {
         		        	instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("unbanned-claim-protected-area-player").replace("%claim-name%", claim.getName())));
         		        }
@@ -592,7 +592,7 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
         			player.sendMessage(instance.getLanguage().getMessage("no-admin-claim"));
         			return;
         		}
-    			Player target = Bukkit.getPlayer(args[2]);
+    			Player target = Bukkit.getPlayerExact(args[2]);
     			String[] targetName = {""};
     			
     			// Create runnable
@@ -638,7 +638,7 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
     			player.sendMessage(instance.getLanguage().getMessage("claim-player-not-found"));
     			return;
     		}
-            Player target = Bukkit.getPlayer(args[2]);
+            Player target = Bukkit.getPlayerExact(args[2]);
             String[] targetName = {""};
             
             // Create runnable
@@ -696,7 +696,7 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
     				.thenAccept(success -> {
     					if (success) {
     						instance.executeEntitySync(player, () -> player.sendMessage(message));
-    						Player target = Bukkit.getPlayer(targetName);
+    						Player target = Bukkit.getPlayerExact(targetName);
     						if(target != null && target.isOnline()) {
     							instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("remove-all-claim-protected-area-player")));
     						}
@@ -728,7 +728,7 @@ public class ProtectedAreaCommand implements CommandExecutor, TabCompleter {
             	.thenAccept(success -> {
             		if (success) {
             			instance.executeEntitySync(player, () -> player.sendMessage(message));
-            			Player target = Bukkit.getPlayer(realName);
+            			Player target = Bukkit.getPlayerExact(realName);
             			if(target != null && target.isOnline()) {
             				instance.executeEntitySync(target, () -> target.sendMessage(instance.getLanguage().getMessage("remove-claim-protected-area-player").replace("%claim-name%", claim.getName())));
             			}
