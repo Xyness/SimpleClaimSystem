@@ -166,7 +166,9 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
     			sender.sendMessage(instance.getLanguage().getMessage("not-using-database"));
     			return;
     		}
-    		instance.getMain().transferClaims();
+    		// Nothing is copied before a confirmation that names both databases
+    		sender.sendMessage(instance.getLanguage().getMessage("transfer-confirm")
+    				.replace("%destination%", instance.getConfig().getString("database-settings.hostname", "?") + "/" + instance.getConfig().getString("database-settings.database_name", "?")));
     		return;
     	}
     	if(args[0].equalsIgnoreCase("reset-all-player-claims-settings")) {
@@ -247,6 +249,14 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
      * @param args The args for the command
      */
     private void handleArgTwo(CommandSender sender, String[] args) {
+    	if(args[0].equalsIgnoreCase("transfer") && args[1].equalsIgnoreCase("confirm")) {
+    		if(!instance.getSettings().getBooleanSetting("database")) {
+    			sender.sendMessage(instance.getLanguage().getMessage("not-using-database"));
+    			return;
+    		}
+    		instance.getMain().transferClaims(sender);
+    		return;
+    	}
     	if(sender instanceof Player) {
     		Player player = (Player) sender;
     		if(args[0].equalsIgnoreCase("setowner")) {

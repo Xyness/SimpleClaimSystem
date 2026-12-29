@@ -875,8 +875,8 @@ help-command:
     §bSyntax : §f/parea kick <*|claim-name> <player>
     §bDescription : §fKick a player physically from a protected area
   scs-transfer: |
-    §bSyntax : §f/scs transfer
-    §bDescription : §fTransfer local db to distant db
+    §bSyntax : §f/scs transfer [confirm]
+    §bDescription : §fCopy the local db into an empty distant db
   scs-player: |
     §bSyntax : §f/scs player <tp|unclaim|main|list> <player> [<claim>]
     §bDescription : §fManage player claims
@@ -1017,4 +1017,8 @@ bedrock-claim-confirm-info-lore: "Make a choice for the claim"
 bedrock-chunk-confirm-info-lore-economy: "Price: §6%price%%money-symbol%"
 bedrock-chunk-confirm-info-lore: "Make a choice for the claim"
 bedrock-unclaim-confirm-info-lore: "Make a choice for the claim"
+transfer-confirm: "§eThis copies the claims and players of the local file storage.db into the MySQL database §f%destination%§e. It is done only if that database has no claim and no player yet, and the local file is not changed. Type §f/scs transfer confirm§e to go on."
+transfer-destination-not-empty: "§cTransfer refused: the MySQL table §f%table%§c already has data. Nothing was changed."
+transfer-source-unreadable: "§cTransfer refused: the local file storage.db could not be read. Nothing was changed."
+transfer-done: "§a%claims% claims and %players% players copied to the MySQL database, reloading.."
 

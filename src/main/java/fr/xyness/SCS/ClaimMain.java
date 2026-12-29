@@ -2085,104 +2085,99 @@ public class ClaimMain {
     }
 
     /**
-     * Transfers local claims database to a distant database.
+     * Copies the claims and players of the local file (storage.db) into the MySQL database in use. The local file is
+     * read in full first; the copy goes only into a MySQL database that holds no claim and no player, in one
+     * transaction, and nothing is ever emptied: the command used to empty the MySQL tables before even opening the
+     * local file, so a second run, or a run with a missing local file, erased every claim of the network.
+     *
+     * @param sender who asked, told how it went
      */
-    public void transferClaims() {
-    	instance.executeAsync(() -> {;
-    	
-    		try (Connection connection = instance.getDataSource().getConnection()) {
-    			
-                try (Statement stmt = connection.createStatement()) {
-                	
-                	String sql = "TRUNCATE TABLE scs_claims_1";
-                	stmt.executeUpdate(sql);
-                	
-                	sql = "TRUNCATE TABLE scs_players";
-                	stmt.executeUpdate(sql);
-                		
-        		} catch (SQLException e) {
-                    instance.getLogger().severe("Failed to truncate tables for transfer: " + e.getMessage());
-                    e.printStackTrace();
-                }
-
-    		} catch (SQLException e) {
-                instance.getLogger().severe("Failed to get database connection for transfer: " + e.getMessage());
-                e.printStackTrace();
-            }
-    	
-    		boolean check = false;
-    		boolean check2 = false;
+    public void transferClaims(CommandSender sender) {
+    	java.util.function.Consumer<String> tell = m -> instance.executeSync(() -> sender.sendMessage(m));
+    	instance.executeAsync(() -> {
+    		// 1. The source, read in full before anything is written
+    		List<Object[]> claimRows = new ArrayList<>();
+    		List<String[]> playerRows = new ArrayList<>();
+    		File localFile = new File(instance.getDataFolder(), "storage.db");
+    		if (!localFile.isFile()) {
+    			tell.accept(instance.getLanguage().getMessage("transfer-source-unreadable"));
+    			return;
+    		}
             HikariConfig localConfig = new HikariConfig();
-            localConfig.setJdbcUrl("jdbc:sqlite:plugins/SimpleClaimSystem/storage.db");
+            localConfig.setJdbcUrl("jdbc:sqlite:" + localFile.getAbsolutePath());
             localConfig.setDriverClassName("org.sqlite.JDBC");
+            localConfig.setPoolName("SCS-transfer-source");
+            localConfig.setMaximumPoolSize(1);
             try (HikariDataSource localDataSource = new HikariDataSource(localConfig);
-                 Connection localConn = localDataSource.getConnection();
-                 PreparedStatement selectStmt = localConn.prepareStatement("SELECT id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, for_sale, sale_price, bans FROM scs_claims_1");
-                 ResultSet rs = selectStmt.executeQuery();
-                 Connection remoteConn = instance.getDataSource().getConnection();
-                 PreparedStatement insertStmt = remoteConn.prepareStatement(
-                         "INSERT INTO scs_claims_1 (id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, for_sale, sale_price, bans) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-                 )) {
+                 Connection localConn = localDataSource.getConnection()) {
+            	try (PreparedStatement selectStmt = localConn.prepareStatement("SELECT id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, for_sale, sale_price, bans FROM scs_claims_1");
+            		 ResultSet rs = selectStmt.executeQuery()) {
+            		while (rs.next()) {
+            			claimRows.add(new Object[] { rs.getInt("id_claim"), rs.getString("owner_uuid"), rs.getString("owner_name"), rs.getString("claim_name"),
+            					rs.getString("claim_description"), rs.getString("chunks"), rs.getString("world_name"), rs.getString("location"),
+            					rs.getString("members"), rs.getString("permissions"), rs.getInt("for_sale"), rs.getDouble("sale_price"), rs.getString("bans") });
+            		}
+            	}
+            	try (PreparedStatement selectStmt = localConn.prepareStatement("SELECT uuid_server, uuid_mojang, player_name, player_head, player_textures FROM scs_players");
+            		 ResultSet rs = selectStmt.executeQuery()) {
+            		while (rs.next()) {
+            			playerRows.add(new String[] { rs.getString("uuid_server"), rs.getString("uuid_mojang"), rs.getString("player_name"), rs.getString("player_head"), rs.getString("player_textures") });
+            		}
+            	}
+            } catch (Exception e) {
+                instance.getLogger().severe("Failed to read the local database for the transfer: " + e.getMessage());
+                tell.accept(instance.getLanguage().getMessage("transfer-source-unreadable"));
+                return;
+            }
 
-                int count = 0;
-                while (rs.next()) {
-                    insertStmt.setInt(1, rs.getInt("id_claim"));
-                    insertStmt.setString(2, rs.getString("owner_uuid"));
-                    insertStmt.setString(3, rs.getString("owner_name"));
-                    insertStmt.setString(4, rs.getString("claim_name"));
-                    insertStmt.setString(5, rs.getString("claim_description"));
-                    insertStmt.setString(6, rs.getString("chunks"));
-                    insertStmt.setString(7, rs.getString("world_name"));
-                    insertStmt.setString(8, rs.getString("location"));
-                    insertStmt.setString(9, rs.getString("members"));
-                    insertStmt.setString(10, rs.getString("permissions"));
-                    insertStmt.setInt(11, rs.getInt("for_sale"));
-                    insertStmt.setDouble(12, rs.getDouble("sale_price"));
-                    insertStmt.setString(13, rs.getString("bans"));
-                    insertStmt.addBatch();
-                    count++;
-                }
-                insertStmt.executeBatch();
-                instance.getLogger().info(getNumberSeparate(String.valueOf(count)) + " claims transferred.");
-                check = true;
+            // 2. The destination must be empty, 3. then the whole copy in one transaction
+            try (Connection remoteConn = instance.getDataSource().getConnection()) {
+            	for (String table : new String[] { "scs_claims_1", "scs_players" }) {
+            		try (Statement stmt = remoteConn.createStatement(); ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM " + table)) {
+            			if (rs.next() && rs.getLong(1) > 0) {
+            				instance.getLogger().warning("Transfer refused: the MySQL table " + table + " already has " + rs.getLong(1) + " rows. Nothing was changed.");
+            				tell.accept(instance.getLanguage().getMessage("transfer-destination-not-empty").replace("%table%", table));
+            				return;
+            			}
+            		}
+            	}
+            	remoteConn.setAutoCommit(false);
+            	try (PreparedStatement insertClaim = remoteConn.prepareStatement(
+            			"INSERT INTO scs_claims_1 (id_claim, owner_uuid, owner_name, claim_name, claim_description, chunks, world_name, location, members, permissions, for_sale, sale_price, bans) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            		 PreparedStatement insertPlayer = remoteConn.prepareStatement(
+            			"INSERT INTO scs_players (uuid_server, uuid_mojang, player_name, player_head, player_textures) VALUES (?, ?, ?, ?, ?)")) {
+            		for (Object[] row : claimRows) {
+            			insertClaim.setInt(1, (Integer) row[0]);
+            			for (int k = 1; k <= 9; k++) insertClaim.setString(k + 1, (String) row[k]);
+            			insertClaim.setInt(11, (Integer) row[10]);
+            			insertClaim.setDouble(12, (Double) row[11]);
+            			insertClaim.setString(13, (String) row[12]);
+            			insertClaim.addBatch();
+            		}
+            		for (String[] row : playerRows) {
+            			for (int k = 0; k < 5; k++) insertPlayer.setString(k + 1, row[k]);
+            			insertPlayer.addBatch();
+            		}
+            		if (!claimRows.isEmpty()) insertClaim.executeBatch();
+            		if (!playerRows.isEmpty()) insertPlayer.executeBatch();
+            		remoteConn.commit();
+            	} catch (SQLException e) {
+            		remoteConn.rollback();
+            		throw e;
+            	} finally {
+            		remoteConn.setAutoCommit(true);
+            	}
             } catch (SQLException e) {
-                instance.getLogger().severe("Failed to transfer claims to remote database: " + e.getMessage());
+                instance.getLogger().severe("Failed to transfer the claims to the MySQL database, nothing was copied: " + e.getMessage());
                 e.printStackTrace();
-                check = false;
+                tell.accept(instance.getLanguage().getMessage("error"));
+                return;
             }
-            
-            try (HikariDataSource localDataSource = new HikariDataSource(localConfig);
-                    Connection localConn = localDataSource.getConnection();
-                    PreparedStatement selectStmt = localConn.prepareStatement("SELECT uuid_server, uuid_mojang, player_name, player_head, player_textures FROM scs_players");
-                    ResultSet rs = selectStmt.executeQuery();
-                    Connection remoteConn = instance.getDataSource().getConnection();
-                    PreparedStatement insertStmt = remoteConn.prepareStatement(
-                            "INSERT INTO scs_players (uuid_server, uuid_mojang, player_name, player_head, player_textures) VALUES (?, ?, ?, ?, ?)"
-                    )) {
-
-                   int count = 0;
-                   while (rs.next()) {
-                       insertStmt.setString(1, rs.getString("uuid_server"));
-                       insertStmt.setString(2, rs.getString("uuid_mojang"));
-                       insertStmt.setString(3, rs.getString("player_name"));
-                       insertStmt.setString(4, rs.getString("player_head"));
-                       insertStmt.setString(5, rs.getString("player_textures"));
-                       insertStmt.addBatch();
-                       count++;
-                   }
-                   insertStmt.executeBatch();
-                   instance.getLogger().info(getNumberSeparate(String.valueOf(count)) + " players transferred.");
-                   check2 = true;
-               } catch (SQLException e) {
-                   instance.getLogger().severe("Failed to transfer players to remote database: " + e.getMessage());
-                   e.printStackTrace();
-                   check2 = false;
-               }
-            
-            if(check && check2) {
-                instance.getLogger().info("Safe reloading..");
-                instance.executeSync(() -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "scs reload"));
-            }
+            instance.getLogger().info(getNumberSeparate(String.valueOf(claimRows.size())) + " claims transferred.");
+            instance.getLogger().info(getNumberSeparate(String.valueOf(playerRows.size())) + " players transferred.");
+            tell.accept(instance.getLanguage().getMessage("transfer-done").replace("%claims%", getNumberSeparate(String.valueOf(claimRows.size()))).replace("%players%", getNumberSeparate(String.valueOf(playerRows.size()))));
+            instance.getLogger().info("Safe reloading..");
+            instance.executeSync(() -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "scs reload"));
     	});
     }
     
