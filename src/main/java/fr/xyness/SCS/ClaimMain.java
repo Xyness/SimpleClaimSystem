@@ -5117,108 +5117,112 @@ public class ClaimMain {
      */
     public CompletableFuture<Boolean> setOwner(String newOwner, CustomSet<Claim> claims, String oldOwner) {
         return claimTask(() -> {
-          // The new numbers and names are taken while no other claim is made or changes hands.
-          synchronized (claimWriteLock) {
-            try {
-	            
-	            // Set uuid of the old owner, and update their claims count if online
-	            UUID uuid_real = instance.getPlayerMain().getPlayerUUID(oldOwner);
-	            if(!oldOwner.equals("*")) {
-		            Player ownerP = Bukkit.getPlayerExact(oldOwner);
-		            if (ownerP != null && ownerP.isOnline()) {
-		                CPlayer cOwner = instance.getPlayerMain().getCPlayer(uuid_real);
-		                cOwner.setClaimsCount(cOwner.getClaimsCount() - claims.size());
-		            }
-	            } else {
-	            	uuid_real = SERVER_UUID;
-	            }
-	            
-	            // Delete old owner claim
-	            playerClaims.get(uuid_real).removeAll(claims);
-	            if (playerClaims.get(uuid_real).isEmpty()) playerClaims.remove(uuid_real);
-	            
-	            // Update the claims count of new owner if online, and set the new owner to him
-	            UUID uuidNewOwner = instance.getPlayerMain().getPlayerUUID(newOwner);
-	            String uuid_new_owner = uuidNewOwner.toString();
-	            Player player = Bukkit.getPlayerExact(newOwner);
-	            if (player != null && player.isOnline()) {
-	                CPlayer cTarget = instance.getPlayerMain().getCPlayer(uuidNewOwner);
-	                cTarget.setClaimsCount(cTarget.getClaimsCount() + claims.size());
-	            }
-	            
-	            // Updata database
+        	UUID uuidNewOwner = instance.getPlayerMain().getPlayerUUID(newOwner);
+        	if (uuidNewOwner == null || claims.isEmpty()) return false;
+        	UUID uuid_real;
+        	List<Claim> moved = new ArrayList<>();
+        	try {
+	          // The new numbers and names are taken while no other claim is made or changes hands.
+	          synchronized (claimWriteLock) {
+	        	// The old owner by account, from the claims themselves (all of one owner); a name can be someone else's
+	        	uuid_real = claims.iterator().next().getUUID();
+	        	for (Claim claim : claims) {
+	        		if (!uuid_real.equals(claim.getUUID())) return false;
+	        	}
+	        	if (uuid_real.equals(uuidNewOwner)) return false;
+	        	CustomSet<Claim> oldClaims = playerClaims.get(uuid_real);
+	        	if (oldClaims == null) return false;
+	        	for (Claim claim : claims) {
+	        		// Only the claims still the owner's and not being bought
+	        		if (oldClaims.contains(claim) && !salesInProgress.contains(claim)) moved.add(claim);
+	        	}
+	        	if (moved.isEmpty()) return false;
+
+	        	// What each claim becomes: a new number and name for the new owner, the new owner as member
+	        	int firstId = findFreeId(uuidNewOwner);
+	        	List<CustomSet<UUID>> newMembers = new ArrayList<>();
+	        	for (Claim claim : moved) {
+	        		CustomSet<UUID> members = new CustomSet<>(claim.getMembers());
+	        		members.add(uuidNewOwner);
+	        		members.remove(uuid_real);
+	        		newMembers.add(members);
+	        	}
+
+	            // The database first, every row checked, in one transaction: on any error nothing changes
 	            try (Connection connection = instance.getDataSource().getConnection()) {
+	            	connection.setAutoCommit(false);
 	                String updateQuery = "UPDATE scs_claims_1 SET id_claim = ?, owner_uuid = ?, owner_name = ?, members = ?, claim_name = ?, for_sale = false, sale_price = 0 WHERE owner_uuid = ? AND claim_name = ?";
 	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-	                	
-	                	for(Claim claim : claims) {
-	                		
-	                		int id = findFreeId(uuidNewOwner);
-	                		String old_name = claim.getName();
-	                		
-	                		// Set the new owner to him
-	        	            claim.setOwner(newOwner);
-	        	            
-	        	            // Set new id and uuid
-	        	            claim.setUUID(uuidNewOwner);
-	        	            claim.setId(id);
-	        	            
-	        	            // Set the new name of the bought claim
-	        	            String new_name = "claim-" + String.valueOf(id);
-	        	            claim.setName(new_name);
-	        	            
-	        	            // The database closes the sale: so does the claim (it could be bought at the old price until a restart).
-	        	            claim.setSale(false);
-	        	            claim.setPrice(0);
-	        	            
-	        	            // Add the new owner to members if not member, and remove the old owner
-	        	            CustomSet<UUID> members = new CustomSet<>(claim.getMembers());
-	        	            if (!members.contains(uuidNewOwner)) {
-	        	                members.add(uuidNewOwner);
-	        	            }
-	        	            members.remove(uuid_real);
-	        	            claim.setMembers(members);
-	        	            String members_string = getMemberString(claim);
-	        	            
-	        	            // Add claim
-	        	            playerClaims.computeIfAbsent(uuidNewOwner, k -> new CustomSet<>()).add(claim);
-	        	            
-	        	            // Update the bossbars, and maps
-	        	        	Set<Chunk> chunks = claim.getChunks();
-	        	        	getMapAutoForChunks(chunks);
-	        	        	instance.executeSync(() -> instance.getBossBars().activateBossBar(chunks));
-	        	        	if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().updateName(claim);
-	        	        	if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().updateName(claim);
-	        	        	if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().updateName(claim);
-	        	        	
+	                	for (int i = 0; i < moved.size(); i++) {
+	                		int id = firstId + i;
 		                	preparedStatement.setInt(1, id);
-		                	preparedStatement.setString(2, uuid_new_owner);
+		                	preparedStatement.setString(2, uuidNewOwner.toString());
 		                    preparedStatement.setString(3, newOwner);
-		                    preparedStatement.setString(4, members_string);
-		                    preparedStatement.setString(5, new_name);
+		                    preparedStatement.setString(4, newMembers.get(i).stream().map(UUID::toString).collect(Collectors.joining(";")));
+		                    preparedStatement.setString(5, "claim-" + id);
 		                    preparedStatement.setString(6, uuid_real.toString());
-		                    preparedStatement.setString(7, old_name);
-		                    preparedStatement.addBatch();
+		                    preparedStatement.setString(7, moved.get(i).getName());
+		                    if (preparedStatement.executeUpdate() != 1) {
+		                    	connection.rollback();
+		                    	instance.getLogger().severe("Giving the claims of " + uuid_real + " to " + newOwner + ": the claim '" + moved.get(i).getName() + "' was not found once in the database, nothing was changed.");
+		                    	return false;
+		                    }
 	                	}
-	                	
-	                	int[] n = preparedStatement.executeBatch();
-		                return n[0]>0;
-		            } catch (SQLException e) {
-		                instance.getLogger().severe("Failed to batch set owners in database: " + e.getMessage());
-		                e.printStackTrace();
-		                return false;
-		            }
-	            } catch (Exception e) {
-	                instance.getLogger().severe("Failed to set owners for multiple claims: " + e.getMessage());
+	                	connection.commit();
+	                } catch (SQLException e) {
+	                	connection.rollback();
+	                	throw e;
+	                } finally {
+	                	connection.setAutoCommit(true);
+	                }
+	            } catch (SQLException e) {
+	                instance.getLogger().severe("Failed to batch set owners in database: " + e.getMessage());
 	                e.printStackTrace();
 	                return false;
 	            }
+
+	            // Then the claims in use
+	            CustomSet<Claim> newClaims = playerClaims.computeIfAbsent(uuidNewOwner, k -> new CustomSet<>());
+	            for (int i = 0; i < moved.size(); i++) {
+	            	Claim claim = moved.get(i);
+	            	int id = firstId + i;
+	            	claim.setOwner(newOwner);
+	            	claim.setUUID(uuidNewOwner);
+	            	claim.setId(id);
+	            	claim.setName("claim-" + id);
+	            	// The database closes the sale: so does the claim (it could be bought at the old price until a restart).
+	            	claim.setSale(false);
+	            	claim.setPrice(0);
+	            	claim.setMembers(newMembers.get(i));
+	            	oldClaims.remove(claim);
+	            	newClaims.add(claim);
+	            }
+	            if (oldClaims.isEmpty()) playerClaims.remove(uuid_real);
+	          }
+
+	          // Claims counts, by account, of whoever is online
+	          if (!SERVER_UUID.equals(uuid_real)) {
+	        	  CPlayer cOwner = instance.getPlayerMain().getCPlayer(uuid_real);
+	        	  if (cOwner != null) cOwner.setClaimsCount(cOwner.getClaimsCount() - moved.size());
+	          }
+	          CPlayer cTarget = instance.getPlayerMain().getCPlayer(uuidNewOwner);
+	          if (cTarget != null) cTarget.setClaimsCount(cTarget.getClaimsCount() + moved.size());
+
+	          // The bossbars, and maps
+	          for (Claim claim : moved) {
+	        	  Set<Chunk> chunks = claim.getChunks();
+	        	  getMapAutoForChunks(chunks);
+	        	  instance.executeSync(() -> instance.getBossBars().activateBossBar(chunks));
+	        	  if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().updateName(claim);
+	        	  if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().updateName(claim);
+	        	  if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().updateName(claim);
+	          }
+	          return true;
             } catch (Exception e) {
                 instance.getLogger().severe("Failed to set owners: " + e.getMessage());
                 e.printStackTrace();
                 return false;
             }
-          }
         });
     }
 
