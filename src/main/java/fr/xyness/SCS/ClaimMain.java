@@ -2469,6 +2469,65 @@ public class ClaimMain {
     	return perms;
     }
 
+    /** The file that keeps the order the claims' settings were last written in. */
+    private File settingsOrderFile() {
+    	return new File(instance.getDataFolder(), "settings-order.yml");
+    }
+
+    /**
+     * The order of default-values-settings the stored settings were last written in, by role.
+     *
+     * @return the setting names by role, or null when it was never saved (or cannot be read)
+     */
+    private Map<String, List<String>> readSettingsOrder() {
+    	File file = settingsOrderFile();
+    	if (!file.isFile()) return null;
+    	org.bukkit.configuration.file.YamlConfiguration yaml = instance.loadYamlStrict(file, null);
+    	if (yaml == null) return null;
+    	Map<String, List<String>> order = new HashMap<>();
+    	for (String role : yaml.getKeys(false)) {
+    		order.put(role, yaml.getStringList(role));
+    		LinkedHashMap<String, Boolean> now = instance.getSettings().getDefaultValues().get(role);
+    		if (now != null && !new ArrayList<>(now.keySet()).equals(order.get(role))) {
+    			instance.getLogger().info("The settings of default-values-settings." + role + " changed order in config.yml: the claims' settings are read by name.");
+    		}
+    	}
+    	return order;
+    }
+
+    /**
+     * Saves the order of default-values-settings the settings are stored in now.
+     */
+    private void saveSettingsOrder() {
+    	org.bukkit.configuration.file.YamlConfiguration yaml = new org.bukkit.configuration.file.YamlConfiguration();
+    	yaml.options().header("Written by SimpleClaimSystem, do not edit: the order of default-values-settings\n"
+    			+ "the claims' settings are stored in. If config.yml's order changes, they are read by name.");
+    	instance.getSettings().getDefaultValues().forEach((role, values) -> yaml.set(role, new ArrayList<>(values.keySet())));
+    	try {
+    		yaml.save(settingsOrderFile());
+    	} catch (java.io.IOException e) {
+    		instance.getLogger().warning("Could not save settings-order.yml: " + e.getMessage());
+    	}
+    }
+
+    /**
+     * A role's stored settings, in the order of the config: rewritten by name when they were written in another order.
+     *
+     * @param role the role
+     * @param bits the stored characters
+     * @param savedOrder the order they were written in, by role (null if unknown: taken as the current order)
+     * @return the characters in the current order
+     */
+    private String remapSettingsOrder(String role, String bits, Map<String, List<String>> savedOrder) {
+    	if (savedOrder == null || bits == null) return bits;
+    	List<String> old = savedOrder.get(role);
+    	LinkedHashMap<String, Boolean> defaults = instance.getSettings().getDefaultValues().get(role);
+    	if (old == null || old.isEmpty() || defaults == null) return bits;
+    	List<String> now = new ArrayList<>(defaults.keySet());
+    	if (now.equals(old)) return bits;
+    	return fr.xyness.SCS.Utils.SettingsOrder.remap(old, now, bits, instance.getSettings().getDefaultValuesCode(role));
+    }
+
     /**
      * Keeps the chunks of a claim whose row could not be read protected: they belong to a locked claim that allows
      * nothing and that no owner list holds, until the row is fixed and the claims read again.
@@ -2538,6 +2597,10 @@ public class ClaimMain {
         instance.getSettings().setDefaultValuesCode(natural.toString(),"natural");
         instance.getSettings().setDefaultValuesCode(visitors.toString(),"visitors");
         instance.getSettings().setDefaultValuesCode(members_.toString(),"members");
+
+        // The order the settings were written in last time: if config.yml's order changed since, they are read by name
+        Map<String, List<String>> savedOrder = readSettingsOrder();
+        boolean prepassDone = false;
 
         // Checking permissions (for update or new features)
         try (Connection connection = instance.getDataSource().getConnection()) {
@@ -2627,7 +2690,7 @@ public class ClaimMain {
                         
                         for (Map.Entry<String, String> entry : permList.entrySet()) {
                         	String key = entry.getKey();
-                        	String perm = entry.getValue();
+                        	String perm = remapSettingsOrder(key, entry.getValue(), savedOrder);
                         	
                         	int defaultLength = instance.getSettings().getDefaultValuesCode(key).length();
                         	
@@ -2679,6 +2742,7 @@ public class ClaimMain {
                         preparedStatement.executeBatch();
                         connection.commit(); // Commit transaction
                     }
+                    prepassDone = true;
                 }
             } catch (SQLException e) {
                 connection.rollback(); // Rollback transaction in case of error
@@ -2841,6 +2905,8 @@ public class ClaimMain {
         }
         instance.getLogger().info("Loaded " + getNumberSeparate(String.valueOf(i[0])) + "/" + getNumberSeparate(String.valueOf(max_i)) + " claims (" + getNumberSeparate(String.valueOf(protected_areas_count)) + " protected areas)");
         if (complete) unreadableClaims = unreadable[0];
+        // Every stored setting is in the current order now: it is the one to read them in next time
+        if (complete && prepassDone) saveSettingsOrder();
         if (unreadable[0] > 0) {
         	instance.getLogger().severe(getNumberSeparate(String.valueOf(unreadable[0])) + " claims could not be read: their chunks are protected, but they cannot be used until their rows are fixed (see above).");
         }
