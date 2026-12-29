@@ -36,6 +36,7 @@ import com.google.gson.JsonParser;
 
 import fr.xyness.SCS.Types.CPlayer;
 import fr.xyness.SCS.Types.Claim;
+import fr.xyness.SCS.Utils.RecentChecks;
 import fr.xyness.SCS.Types.CustomSet;
 
 /**
@@ -63,6 +64,9 @@ public class CPlayerMain {
     
     /** Map of players head hashed texture */
     private ConcurrentHashMap<String,String> playersHashedTexture = new ConcurrentHashMap<>();
+
+    /** When each player's skin was last asked from Mojang or GeyserMC: once an hour at most, not at every join */
+    private final RecentChecks skinChecks = new RecentChecks(60 * 60 * 1000L);
     
     /** Instance of SimpleClaimSystem */
     private SimpleClaimSystem instance;
@@ -154,6 +158,7 @@ public class CPlayerMain {
                 String uuid_mojang;
                 String textures;
                 ItemStack playerHead;
+                skinChecks.tryStart(uuid);
                 if (isBedrockPlayer(uuid)) {
                     uuid_mojang = "none";
                     textures = getBedrockSkinURL(uuid);
@@ -237,6 +242,10 @@ public class CPlayerMain {
                     e.printStackTrace();
                 }
             }
+
+            // The skin was asked for less than an hour ago and the head is there: no new request
+            boolean skinCheckDue = skinChecks.tryStart(uuid);
+            if (!skinCheckDue && playersHead.containsKey(playerName)) return;
 
             if (isBedrockPlayer(uuid)) {
                 String textures = getBedrockSkinURL(uuid);
