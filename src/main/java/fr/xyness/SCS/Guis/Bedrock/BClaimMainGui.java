@@ -50,6 +50,11 @@ public class BClaimMainGui {
 	        .button(instance.getLanguage().getMessage("bedrock-teleport-claim-title"), Type.URL, "https://i.ibb.co/jkxBH09F/tp.png")
 	        .button(instance.getLanguage().getMessage("bedrock-unclaim-title"), Type.URL, "https://i.ibb.co/PGqsh65n/unclaim.png")
 	        .validResultHandler(response -> {
+	        	// The form keeps its claim: it may have been sold, given or unclaimed while the form was open.
+	        	if (!instance.getMain().isOwnedBy(claim, player.getUniqueId())) {
+	        		instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("territory-not-yours")));
+	        		return;
+	        	}
 	        	int buttonId = response.clickedButtonId();
 	        	switch(buttonId) {
 		        	case 0:

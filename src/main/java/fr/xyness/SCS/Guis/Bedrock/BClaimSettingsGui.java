@@ -50,6 +50,11 @@ public class BClaimSettingsGui {
 	        .title(instance.getLanguage().getMessage("bedrock-gui-settings-title")
 	    			.replace("%name%", claim.getName()))
 	        .validResultHandler(response -> {
+	        	// The form keeps its claim: it may have been sold, given or unclaimed while the form was open.
+	        	if (!instance.getMain().isOwnedBy(claim, player.getUniqueId())) {
+	        		instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("territory-not-yours")));
+	        		return;
+	        	}
 	        	Map<String,LinkedHashMap<String,Boolean>> perms = new HashMap<>();
 	        	perms.put("visitors", new LinkedHashMap<>());
 	        	int i = 3;

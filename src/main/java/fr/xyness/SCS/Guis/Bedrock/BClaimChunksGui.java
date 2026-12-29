@@ -53,6 +53,11 @@ public class BClaimChunksGui {
 	        .button(instance.getLanguage().getMessage("bedrock-back-page-main"))
 	        .content(instance.getLanguage().getMessage("bedrock-gui-chunks-click"))
 	        .validResultHandler(response -> {
+	        	// The form keeps its claim: it may have been sold, given or unclaimed while the form was open.
+	        	if (!instance.getMain().isOwnedBy(claim, player.getUniqueId())) {
+	        		instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("territory-not-yours")));
+	        		return;
+	        	}
 	        	int clickedSlot = response.clickedButtonId();
 	        	if(clickedSlot == 0) {
 	        		new BClaimMainGui(player,claim,instance);

@@ -52,6 +52,11 @@ public class BClaimBansGui {
 	        .button(instance.getLanguage().getMessage("bedrock-back-page-main"))
 	        .content(instance.getLanguage().getMessage("bedrock-gui-bans-click"))
 	        .validResultHandler(response -> {
+	        	// The form keeps its claim: it may have been sold, given or unclaimed while the form was open.
+	        	if (!instance.getMain().isOwnedBy(claim, player.getUniqueId())) {
+	        		instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("territory-not-yours")));
+	        		return;
+	        	}
 	        	if(response.clickedButtonId() == 0) {
 	        		new BClaimMainGui(player,claim,instance);
 	        		return;

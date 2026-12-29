@@ -70,6 +70,22 @@ public class ClaimGuiEvents implements Listener {
 	
 
 	/**
+	 * Whether the clicker still owns, by account, the claim a claim menu was opened on. A menu keeps its claim: the
+	 * claim may have been sold, given or unclaimed since, and a click must never act on someone else's claim (a seller
+	 * who kept the list open could delete the claim the buyer had just paid for). If not, the menu closes.
+	 *
+	 * @param player the clicker
+	 * @param claim the claim of the menu
+	 * @return true if the click may go on
+	 */
+	private boolean ownsOrClose(Player player, Claim claim) {
+		if (instance.getMain().isOwnedBy(claim, player.getUniqueId())) return true;
+		player.closeInventory();
+		player.sendMessage(instance.getLanguage().getMessage("territory-not-yours"));
+		return false;
+	}
+
+	/**
 	 * Handles inventory close events.
 	 * 
 	 * @param event The InventoryCloseEvent event.
@@ -348,7 +364,7 @@ public class ClaimGuiEvents implements Listener {
         int clickedSlot = event.getSlot();
         
         Claim claim = cPlayer.getClaim();
-        if(claim == null) return;
+        if(claim == null || !ownsOrClose(player, claim)) return;
         
         GuiSlot guiSlot = instance.getGuis().getGuiSlotByClickedSlot("main", clickedSlot);
         if(guiSlot != null) {
@@ -408,7 +424,7 @@ public class ClaimGuiEvents implements Listener {
         
         Claim claim = cPlayer.getClaim();
         String role = cPlayer.getFilter();
-        if(claim == null || role == null) return;
+        if(claim == null || role == null || !ownsOrClose(player, claim)) return;
         
         GuiSlot guiSlot = instance.getGuis().getGuiSlotByClickedSlot("settings", clickedSlot);
         if(guiSlot != null) {
@@ -544,7 +560,7 @@ public class ClaimGuiEvents implements Listener {
         int clickedSlot = event.getSlot();
         
         Claim claim = cPlayer.getClaim();
-        if(claim == null) return;
+        if(claim == null || !ownsOrClose(player, claim)) return;
         
         GuiSettings guiSettings = ClaimGuis.gui_settings.get("members");
         GuiSlot guiSlot = instance.getGuis().getGuiSlotByClickedSlot("members", clickedSlot);
@@ -640,7 +656,7 @@ public class ClaimGuiEvents implements Listener {
         int clickedSlot = event.getSlot();
         
         Claim claim = cPlayer.getClaim();
-        if(claim == null) return;
+        if(claim == null || !ownsOrClose(player, claim)) return;
         
         GuiSettings guiSettings = ClaimGuis.gui_settings.get("chunks");
         GuiSlot guiSlot = instance.getGuis().getGuiSlotByClickedSlot("chunks", clickedSlot);
@@ -729,7 +745,7 @@ public class ClaimGuiEvents implements Listener {
         int clickedSlot = event.getSlot();
         
         Claim claim = cPlayer.getClaim();
-        if(claim == null) return;
+        if(claim == null || !ownsOrClose(player, claim)) return;
         
         GuiSettings guiSettings = ClaimGuis.gui_settings.get("bans");
         GuiSlot guiSlot = instance.getGuis().getGuiSlotByClickedSlot("bans", clickedSlot);
@@ -867,12 +883,15 @@ public class ClaimGuiEvents implements Listener {
             if(cPlayer.getFilter().equals("not_owner")) return;
             if(event.getClick() == ClickType.RIGHT) {
             	if (!instance.getPlayerMain().checkPermPlayer(player, "scs.command.claim")) return;
-                new ClaimMainGui(player,cPlayer.getMapClaim(clickedSlot),instance);
+            	Claim claim = cPlayer.getMapClaim(clickedSlot);
+            	if (claim == null || !ownsOrClose(player, claim)) return;
+                new ClaimMainGui(player,claim,instance);
 	        	return;
             }
             if(event.getClick() == ClickType.SHIFT_LEFT) {
             	if (!instance.getPlayerMain().checkPermPlayer(player, "scs.command.unclaim")) return;
             	Claim claim = cPlayer.getMapClaim(clickedSlot);
+            	if (claim == null || !ownsOrClose(player, claim)) return;
             	instance.getMain().deleteClaim(claim)
             		.thenAccept(success -> {
             			if (success) {

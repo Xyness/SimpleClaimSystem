@@ -800,6 +800,20 @@ public class ClaimMain {
     }
     
     /**
+     * Whether a claim is still in use and still belongs to that player, by account. A menu or a form keeps the
+     * claim it was opened on: the claim may have been sold, given, unclaimed or read again (reload) since.
+     *
+     * @param claim the claim
+     * @param playerId the player
+     * @return true if the claim is that player's own right now
+     */
+    public boolean isOwnedBy(Claim claim, UUID playerId) {
+    	if (claim == null || playerId == null || !playerId.equals(claim.getUUID())) return false;
+    	CustomSet<Claim> claims = playerClaims.get(playerId);
+    	return claims != null && claims.contains(claim);
+    }
+
+    /**
      * Sets the new claims list for a UUID.
      * 
      * @param targetUUID The owner's uuid of the claims
@@ -4112,55 +4126,61 @@ public class ClaimMain {
     public CompletableFuture<Boolean> deleteClaim(Claim claim) {
         return claimTask(() -> {
             try {
-            	// A claim being bought right now stays: unclaimed meanwhile, the buyer's money would be taken for
-            	// nothing, or the claim deleted under its new owner.
-            	if (salesInProgress.contains(claim)) return false;
-            	
-	        	// Get data
-            	UUID uuid = claim.getUUID();
-	            
-	        	// Delete all chunks and deactivate bossbars
-	        	Set<Chunk> chunks = claim.getChunks();
+            	UUID uuid;
+            	Set<Chunk> chunks;
+            	synchronized (claimWriteLock) {
+	            	// A claim being bought right now stays: unclaimed meanwhile, the buyer's money would be taken for
+	            	// nothing, or the claim deleted under its new owner.
+	            	if (salesInProgress.contains(claim)) return false;
+	            	
+		        	// Get data
+	            	uuid = claim.getUUID();
+	            	
+	            	// Only a claim still in use: a stale caller (an old menu, a second click) deleted nothing in
+	            	// the database but threw on the owner's list, or deleted a claim that changed hands since.
+	            	CustomSet<Claim> ownerClaims = playerClaims.get(uuid);
+	            	if (ownerClaims == null || !ownerClaims.contains(claim)) return false;
+	            	
+		            // Update database first: when it fails, the claim stays as it was
+		            try (Connection connection = instance.getDataSource().getConnection()) {
+		                String deleteQuery = "DELETE FROM scs_claims_1 WHERE owner_uuid = ? AND claim_name = ?";
+		                try (PreparedStatement preparedStatement = connection.prepareStatement(deleteQuery)) {
+		                    preparedStatement.setString(1, uuid.toString());
+		                    preparedStatement.setString(2, claim.getName());
+		                    preparedStatement.executeUpdate();
+		                }
+		            } catch (SQLException e) {
+		                instance.getLogger().severe("Failed to delete claim from database: " + e.getMessage());
+		                e.printStackTrace();
+		                return false;
+		            }
+		            
+		        	// Remove claim from owner's claims list
+		            ownerClaims.remove(claim);
+		            if (ownerClaims.isEmpty()) playerClaims.remove(uuid);
+		            
+		        	// Free all its chunks
+		        	chunks = claim.getChunks();
+		        	chunks.forEach(c -> listClaims.removeIfClaim(c, claim));
+            	}
 	        	instance.executeSync(() -> instance.getBossBars().deactivateBossBar(chunks));
 	        	if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().deleteMarker(chunks);
 	        	if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().deleteMarker(chunks);
 	        	if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().deleteMarker(chunks);
-	        	chunks.forEach(c -> listClaims.remove(c));
                 resetWeatherChunk(claim);
                 resetFlyChunk(claim);
                 getMapAutoForChunks(chunks);
 	            
 	            // Update player's claims count if its not a protected area
                 if(!claim.getOwner().equals("*")) {
-	            	Player player = Bukkit.getPlayer(uuid);
-		            if (player != null && player.isOnline()) {
-	    	            CPlayer cPlayer = instance.getPlayerMain().getCPlayer(uuid);
-	    	            cPlayer.setClaimsCount(cPlayer.getClaimsCount() - 1);
-		            }
+    	            CPlayer cPlayer = instance.getPlayerMain().getCPlayer(uuid);
+    	            if (cPlayer != null) cPlayer.setClaimsCount(cPlayer.getClaimsCount() - 1);
                 }
-            
-	        	// Remove claim from owner's claims list
-	            playerClaims.get(uuid).remove(claim);
-	            if (playerClaims.get(uuid).isEmpty()) playerClaims.remove(uuid);
 	            
 	            // Call event
                 UnclaimEvent event = new UnclaimEvent(claim);
                 instance.executeSync(() -> Bukkit.getPluginManager().callEvent(event));
-	            
-	            // Update database
-	            try (Connection connection = instance.getDataSource().getConnection()) {
-	                String deleteQuery = "DELETE FROM scs_claims_1 WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(deleteQuery)) {
-	                    preparedStatement.setString(1, uuid.toString());
-	                    preparedStatement.setString(2, claim.getName());
-	                    preparedStatement.executeUpdate();
-	                }
-	                return true;
-	            } catch (SQLException e) {
-	                instance.getLogger().severe("Failed to delete claim from database: " + e.getMessage());
-	                e.printStackTrace();
-	                return false;
-	            }
+                return true;
             } catch (Exception e) {
                 instance.getLogger().severe("Failed to delete claim: " + e.getMessage());
                 e.printStackTrace();
