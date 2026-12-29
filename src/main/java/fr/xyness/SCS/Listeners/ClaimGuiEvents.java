@@ -10,6 +10,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -105,6 +106,35 @@ public class ClaimGuiEvents implements Listener {
     	}
     }
     
+	/**
+	 * Cancels dragging items over the menus: only clicks were cancelled, so an item dragged into a menu stayed in it
+	 * and was lost when the menu closed.
+	 *
+	 * @param event the drag event
+	 */
+	@EventHandler
+	public void onInventoryDrag(InventoryDragEvent event) {
+		if (isClaimMenu(event.getInventory().getHolder())) event.setCancelled(true);
+	}
+
+	/**
+	 * Whether an inventory is one of this plugin's menus.
+	 *
+	 * @param holder the holder of the inventory
+	 * @return true for a menu of SimpleClaimSystem
+	 */
+	private static boolean isClaimMenu(InventoryHolder holder) {
+		return holder instanceof ClaimMainGui || holder instanceof ClaimSettingsGui || holder instanceof ClaimMembersGui
+				|| holder instanceof ClaimChunksGui || holder instanceof ClaimBansGui || holder instanceof ClaimListGui
+				|| holder instanceof ClaimsGui || holder instanceof ClaimsOwnerGui || holder instanceof ClaimConfirmationGui
+				|| holder instanceof UnclaimConfirmationGui || holder instanceof ChunkConfirmationGui
+				|| holder instanceof AdminGestionMainGui || holder instanceof AdminGestionClaimsGui
+				|| holder instanceof AdminGestionClaimsOwnerGui || holder instanceof AdminGestionClaimGui
+				|| holder instanceof AdminGestionClaimMembersGui || holder instanceof AdminGestionClaimBansGui
+				|| holder instanceof AdminGestionClaimsProtectedAreasGui || holder instanceof AdminGestionClaimMainGui
+				|| holder instanceof AdminGestionClaimChunksGui;
+	}
+
 	/**
 	 * Handles inventory click events in the claim GUIs.
 	 * 
