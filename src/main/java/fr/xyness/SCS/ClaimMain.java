@@ -2130,7 +2130,8 @@ public class ClaimMain {
 
     /**
      * Copies the claims and players of the local file (storage.db) into the MySQL database in use. The local file is
-     * read in full first; the copy goes only into a MySQL database that holds no claim and no player, in one
+     * read in full first; the copy goes only into a MySQL database that holds no claim (players already there are kept,
+     * the others added), in one
      * transaction, and nothing is ever emptied: the command used to empty the MySQL tables before even opening the
      * local file, so a second run, or a run with a missing local file, erased every claim of the network.
      *
@@ -2174,16 +2175,20 @@ public class ClaimMain {
                 return;
             }
 
-            // 2. The destination must be empty, 3. then the whole copy in one transaction
+            // 2. The destination must have no claim (the players online are already in it: only the missing ones
+            // are added), 3. then the whole copy in one transaction
+            int playersCopied = 0;
             try (Connection remoteConn = instance.getDataSource().getConnection()) {
-            	for (String table : new String[] { "scs_claims_1", "scs_players" }) {
-            		try (Statement stmt = remoteConn.createStatement(); ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM " + table)) {
-            			if (rs.next() && rs.getLong(1) > 0) {
-            				instance.getLogger().warning("Transfer refused: the MySQL table " + table + " already has " + rs.getLong(1) + " rows. Nothing was changed.");
-            				tell.accept(instance.getLanguage().getMessage("transfer-destination-not-empty").replace("%table%", table));
-            				return;
-            			}
+            	try (Statement stmt = remoteConn.createStatement(); ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM scs_claims_1")) {
+            		if (rs.next() && rs.getLong(1) > 0) {
+            			instance.getLogger().warning("Transfer refused: the MySQL table scs_claims_1 already has " + rs.getLong(1) + " rows. Nothing was changed.");
+            			tell.accept(instance.getLanguage().getMessage("transfer-destination-not-empty").replace("%table%", "scs_claims_1"));
+            			return;
             		}
+            	}
+            	Set<String> knownPlayers = new HashSet<>();
+            	try (Statement stmt = remoteConn.createStatement(); ResultSet rs = stmt.executeQuery("SELECT uuid_server FROM scs_players")) {
+            		while (rs.next()) knownPlayers.add(rs.getString(1));
             	}
             	remoteConn.setAutoCommit(false);
             	try (PreparedStatement insertClaim = remoteConn.prepareStatement(
@@ -2199,11 +2204,13 @@ public class ClaimMain {
             			insertClaim.addBatch();
             		}
             		for (String[] row : playerRows) {
+            			if (row[0] == null || !knownPlayers.add(row[0])) continue;
             			for (int k = 0; k < 5; k++) insertPlayer.setString(k + 1, row[k]);
             			insertPlayer.addBatch();
+            			playersCopied++;
             		}
             		if (!claimRows.isEmpty()) insertClaim.executeBatch();
-            		if (!playerRows.isEmpty()) insertPlayer.executeBatch();
+            		if (playersCopied > 0) insertPlayer.executeBatch();
             		remoteConn.commit();
             	} catch (SQLException e) {
             		remoteConn.rollback();
@@ -2218,8 +2225,8 @@ public class ClaimMain {
                 return;
             }
             instance.getLogger().info(getNumberSeparate(String.valueOf(claimRows.size())) + " claims transferred.");
-            instance.getLogger().info(getNumberSeparate(String.valueOf(playerRows.size())) + " players transferred.");
-            tell.accept(instance.getLanguage().getMessage("transfer-done").replace("%claims%", getNumberSeparate(String.valueOf(claimRows.size()))).replace("%players%", getNumberSeparate(String.valueOf(playerRows.size()))));
+            instance.getLogger().info(getNumberSeparate(String.valueOf(playersCopied)) + " players transferred (" + (playerRows.size() - playersCopied) + " already there).");
+            tell.accept(instance.getLanguage().getMessage("transfer-done").replace("%claims%", getNumberSeparate(String.valueOf(claimRows.size()))).replace("%players%", getNumberSeparate(String.valueOf(playersCopied))));
             instance.getLogger().info("Safe reloading..");
             instance.executeSync(() -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "scs reload"));
     	});
