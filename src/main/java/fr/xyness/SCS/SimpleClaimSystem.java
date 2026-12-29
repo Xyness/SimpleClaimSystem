@@ -1094,7 +1094,61 @@ public class SimpleClaimSystem extends JavaPlugin {
     		dataSourceKey = "sqlite";
     	}
     	settings.addSetting("database", configC);
+    	if ("true".equals(configC)) startDatabaseLease();
     	return true;
+    }
+
+    /** This server, as the shared database knows it: the same from one start to the next (folder and port). */
+    private volatile String leaseId;
+
+    /**
+     * MySQL is read once at the start and never again: two servers on one database each keep their own claims in
+     * memory, and give the same chunk twice. This plugin does not keep servers in sync (SimpleClaimSystem2 does), so
+     * each server writes when it last ran in scs_servers (every 30 seconds), and the start says loudly when another
+     * server used the database in the last 90 seconds. Nothing is refused.
+     */
+    private void startDatabaseLease() {
+    	leaseId = UUID.nameUUIDFromBytes((Bukkit.getWorldContainer().getAbsolutePath() + ":" + Bukkit.getPort()).getBytes(StandardCharsets.UTF_8)).toString();
+    	executeAsync(() -> {
+    		try (Connection connection = dataSource.getConnection(); Statement stmt = connection.createStatement()) {
+    			stmt.executeUpdate("CREATE TABLE IF NOT EXISTS scs_servers (server_id VARCHAR(36) PRIMARY KEY, last_seen BIGINT NOT NULL)");
+    			long now = System.currentTimeMillis();
+    			try (java.sql.PreparedStatement ps = connection.prepareStatement("SELECT COUNT(*) FROM scs_servers WHERE server_id <> ? AND last_seen > ?")) {
+    				ps.setString(1, leaseId);
+    				ps.setLong(2, now - 90_000);
+    				try (ResultSet rs = ps.executeQuery()) {
+    					if (rs.next() && rs.getInt(1) > 0) {
+    						getLogger().severe("Another server used this MySQL database in the last 90 seconds. SimpleClaimSystem does not keep servers in sync: each one only knows the claims it read at its start, and two servers can give the same chunk twice. Use one database per server (or SimpleClaimSystem2 for a network).");
+    					}
+    				}
+    			}
+    		} catch (SQLException e) {
+    			getLogger().warning("Could not check whether another server uses this MySQL database: " + e.getMessage());
+    			return;
+    		}
+    		renewDatabaseLease();
+    	});
+    }
+
+    /** Writes that this server is using the MySQL database now, then again in 30 seconds while the plugin runs. */
+    private void renewDatabaseLease() {
+    	if (!isEnabled() || dataSource == null || !"true".equals(claimSettingsInstance == null ? null : claimSettingsInstance.getSetting("database"))) return;
+    	try (Connection connection = dataSource.getConnection();
+    		 java.sql.PreparedStatement update = connection.prepareStatement("UPDATE scs_servers SET last_seen = ? WHERE server_id = ?")) {
+    		long now = System.currentTimeMillis();
+    		update.setLong(1, now);
+    		update.setString(2, leaseId);
+    		if (update.executeUpdate() == 0) {
+    			try (java.sql.PreparedStatement insert = connection.prepareStatement("INSERT INTO scs_servers (server_id, last_seen) VALUES (?, ?)")) {
+    				insert.setString(1, leaseId);
+    				insert.setLong(2, now);
+    				insert.executeUpdate();
+    			}
+    		}
+    	} catch (SQLException e) {
+    		// Only a warning tool: tried again next time
+    	}
+    	executeAsyncLater(this::renewDatabaseLease, 30_000);
     }
 
     /**

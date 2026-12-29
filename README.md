@@ -61,6 +61,8 @@ A chunk-based land protection plugin for Minecraft servers. Players claim, manag
 3. Restart the server
 4. Configure `plugins/SimpleClaimSystem/config.yml` to your needs
 
+The MySQL option stores the claims of one server. Several servers on the same database do not see each other's changes until they restart, and could give the same chunk twice: the console warns when it sees another server on the database.
+
 ## Building from source
 
 **Requirements:** Java 21+, Gradle 8.9+
