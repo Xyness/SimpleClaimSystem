@@ -488,11 +488,12 @@ public class SimpleClaimSystem extends JavaPlugin {
         info(ChatColor.DARK_AQUA + "  ┌" + "─".repeat(boxWidth) + "┐");
         info(ChatColor.DARK_AQUA + "  │" + ChatColor.AQUA + title + ChatColor.DARK_AQUA + padding + "│");
         info(ChatColor.DARK_AQUA + "  │" + ChatColor.GRAY + "  Server: " + ChatColor.WHITE + Bukkit.getVersion() + ChatColor.DARK_AQUA);
-        if(getConfig().getBoolean("check-for-updates")) {
-        	info(ChatColor.DARK_AQUA + "  │" + ChatColor.GRAY + "  " + checkForUpdates());
-        }
         info(ChatColor.DARK_AQUA + "  └" + "─".repeat(boxWidth) + "┘");
         info(" ");
+        // In the background: an unreachable GitHub held the server's start until the system's TCP timeout
+        if(getConfig().getBoolean("check-for-updates")) {
+        	checkForUpdatesAsync().thenAccept(result -> info(ChatColor.GRAY + "[SimpleClaimSystem] " + result));
+        }
     }
 
     /**
@@ -1810,10 +1811,12 @@ public class SimpleClaimSystem extends JavaPlugin {
             URL url = uri.toURL();
             connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod("GET");
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
 
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream()))) {
                 String response = reader.readLine();
-                if (!Version.equalsIgnoreCase(response)) {
+                if (fr.xyness.SCS.Utils.Versions.isNewer(response, Version)) {
                     updateMessage = "§4[SCS] §cUpdate available : §l" + response + " §7(You have "+Version+")";
                     isUpdateAvailable = true;
                     return "§cUpdate available : §4"+response;
@@ -1847,7 +1850,7 @@ public class SimpleClaimSystem extends JavaPlugin {
 
                 try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream()))) {
                     String response = reader.readLine();
-                    if (!Version.equalsIgnoreCase(response)) {
+                    if (fr.xyness.SCS.Utils.Versions.isNewer(response, Version)) {
                         updateMessage = "§4[SCS] §cUpdate available : §l" + response + " §7(You have "+Version+")";
                         isUpdateAvailable = true;
                         return "§cUpdate available : §4" + response;

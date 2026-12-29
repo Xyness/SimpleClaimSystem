@@ -505,6 +505,8 @@ public class CPlayerMain {
                 URL url = uri.toURL();
                 connection = (HttpURLConnection) url.openConnection();
                 connection.setRequestMethod("GET");
+                connection.setConnectTimeout(5000);
+                connection.setReadTimeout(5000);
 
                 if (connection.getResponseCode() == 200) {
                     try (InputStreamReader reader = new InputStreamReader(connection.getInputStream())) {
@@ -539,6 +541,8 @@ public class CPlayerMain {
             URL url = uri.toURL();
             connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod("GET");
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
 
             if (connection.getResponseCode() == 200) {
                 try (InputStreamReader reader = new InputStreamReader(connection.getInputStream())) {
@@ -574,6 +578,8 @@ public class CPlayerMain {
             URL url = uri.toURL();
             connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod("GET");
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
 
             if (connection.getResponseCode() == 200) {
                 try (InputStreamReader reader = new InputStreamReader(connection.getInputStream())) {
@@ -617,6 +623,8 @@ public class CPlayerMain {
             URL url = uri.toURL();
             connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod("GET");
+            connection.setConnectTimeout(5000);
+            connection.setReadTimeout(5000);
 
             if (connection.getResponseCode() == 200) {
                 try (InputStreamReader reader = new InputStreamReader(connection.getInputStream())) {
