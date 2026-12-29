@@ -1,13 +1,12 @@
 # The changelog the Celestis Discord bot reads to announce each version (version.yml stays a single line:
 # the plugin reads its first line to tell admins an update is out).
 # Version
-version: 1.14
+version: 1.14.1
 
 # Update date
 date: 29/12/2026
 
 # Update notes
 update-notes:
-- "Buying a claim asks to confirm"
-- "Players get the /claim commands without a perms plugin"
-- "Safer /scs transfer, with backups"
+- "Unclaim in menus needs a second click"
+- "max-members no longer counts the owner"
