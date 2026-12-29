@@ -73,7 +73,7 @@ cd SimpleClaimSystem
 ./gradlew shadowJar
 ```
 
-The output JAR will be at `build/libs/SimpleClaimSystem-1.13.1.jar`.
+The output JAR will be at `build/libs/SimpleClaimSystem-<version>.jar`.
 
 ## API usage
 
@@ -86,7 +86,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.Xyness:SimpleClaimSystem:1.13.1")
+    compileOnly("com.github.Xyness:SimpleClaimSystem:1.13.6")
 }
 ```
 
@@ -100,7 +100,7 @@ dependencies {
 <dependency>
     <groupId>com.github.Xyness</groupId>
     <artifactId>SimpleClaimSystem</artifactId>
-    <version>1.13.1</version>
+    <version>1.13.6</version>
     <scope>provided</scope>
 </dependency>
 ```
@@ -143,6 +143,10 @@ api.addPlayerToClaimAsync(claim, "PlayerName").thenAccept(success -> {
 | `/unclaim` | Unclaim territory | `scs.command.unclaim` |
 | `/scs` | Admin commands | `scs.admin` |
 | `/protectedarea` | Protected areas management | `scs.admin` |
+
+## SimpleClaimSystem2
+
+[SimpleClaimSystem2](https://builtbybit.com/resources/simpleclaimsystem.92437/) is the paid edition. It adds custom roles, claims kept in sync across a network (MySQL or PostgreSQL with Redis) and a web dashboard. Its `/scs importFromV1` command imports the claims of this plugin.
 
 ## Links
 
