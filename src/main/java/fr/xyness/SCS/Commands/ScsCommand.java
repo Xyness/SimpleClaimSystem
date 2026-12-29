@@ -223,6 +223,9 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
         		}
         		Claim claim = instance.getMain().getClaim(chunk);
         		String owner = claim.getOwner();
+        		// Typed again within 10 seconds, or nothing is deleted
+        		if (!instance.getMain().confirmByRepeat(player, "forceunclaim|" + claim.getUUID() + "|" + claim.getName(),
+        				instance.getLanguage().getMessage("forceunclaim-confirm").replace("%name%", claim.getName()).replace("%owner%", owner.equals("*") ? "protected areas" : owner))) return;
         		instance.getMain().deleteClaim(claim)
         			.thenAccept(success -> {
         				if (success) {

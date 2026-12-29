@@ -204,6 +204,9 @@ public class UnclaimCommand implements CommandExecutor, TabCompleter {
         String owner = claim.getOwner();
         
         if (owner.equals("*") && player.hasPermission("scs.admin")) {
+        	// A protected area (the spawn, often) is deleted only when /unclaim is typed again within 10 seconds
+        	if (!instance.getMain().confirmByRepeat(player, "unclaim-area|" + claim.getName(),
+        			instance.getLanguage().getMessage("unclaim-protected-area-confirm").replace("%name%", claim.getName()))) return true;
         	instance.getMain().deleteClaim(claim)
         		.thenAccept(success -> {
         			if (success) {

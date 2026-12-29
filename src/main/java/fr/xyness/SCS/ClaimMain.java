@@ -4708,6 +4708,29 @@ public class ClaimMain {
     	buyClaim(player, claim, claim.getPrice(), onBought);
     }
 
+    /** Commands waiting to be typed again to be confirmed, by who and what ("<sender>|<action>"), until when. */
+    private final Map<String, Long> pendingRepeats = new ConcurrentHashMap<>();
+
+    /**
+     * The confirmation of a command that cannot be undone: the first time, the sender is told what it will do and to
+     * type it again within 10 seconds; typed again in time, it goes on.
+     *
+     * @param sender who typed it
+     * @param action what it does, with what it acts on (a claim, a command): another action is not confirmed by it
+     * @param warning the message to send the first time (already filled)
+     * @return true if the command was confirmed and goes on now
+     */
+    public boolean confirmByRepeat(CommandSender sender, String action, String warning) {
+    	String key = (sender instanceof Player p ? p.getUniqueId().toString() : sender.getName()) + "|" + action;
+    	long now = System.currentTimeMillis();
+    	Long until = pendingRepeats.remove(key);
+    	if (until != null && until >= now) return true;
+    	pendingRepeats.entrySet().removeIf(e -> e.getValue() < now);
+    	pendingRepeats.put(key, now + 10000);
+    	sender.sendMessage(warning);
+    	return false;
+    }
+
     /** A purchase waiting for its confirmation: the claim and the price it was shown at. */
     private record PendingPurchase(Claim claim, long price, long expires) {}
 
