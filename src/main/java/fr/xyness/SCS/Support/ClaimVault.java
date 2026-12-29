@@ -21,6 +21,13 @@ public class ClaimVault {
 	/** The economy instance provided by Vault. */
 	private Economy econ;
 
+	public ClaimVault() {}
+
+	/** With a given economy (tests). */
+	ClaimVault(Economy econ) {
+		this.econ = econ;
+	}
+
 
 
 

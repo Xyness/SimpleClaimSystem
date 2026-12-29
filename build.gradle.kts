@@ -58,6 +58,10 @@ dependencies {
     testImplementation(libs.junit.params)
     // The SQL the plugin runs, tested on a temporary SQLite database (the server ships the driver, not the plugin)
     testImplementation(libs.sqlite.jdbc)
+    // Vault's Economy, for the money checks of ClaimVault
+    testImplementation(libs.vault) {
+        exclude(group = "org.bukkit", module = "bukkit")
+    }
     // The Bukkit classes some tested classes refer to
     testImplementation(libs.folia.api)
 }
