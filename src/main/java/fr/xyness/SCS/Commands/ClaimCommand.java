@@ -1265,6 +1265,13 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
     				invitationsTime.remove(sender);
     			}
     			if(claimName.equals("*")) {
+    				// The limit is the sender's, checked again now: their claims may have filled up since the invitation
+    				for (Claim c : instance.getMain().getPlayerClaims(sender.getUniqueId())) {
+    					if (!c.getMembers().contains(player.getUniqueId()) && !instance.getPlayerMain().canAddMember(sender, c)) {
+    						player.sendMessage(instance.getLanguage().getMessage("invitation-claim-full"));
+    						return;
+    					}
+    				}
                     instance.getMain().addAllClaimsMember(sender.getName(), playerName)
 	                	.thenAccept(success -> {
 	                		if (success) {
@@ -1287,6 +1294,10 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
     	            		: instance.getMain().getClaimByName(claimName, sender);
     	            if (claim == null) {
     	            	player.sendMessage(instance.getLanguage().getMessage("claim-player-not-found"));
+    	                return;
+    	            }
+    	            if (!claim.getMembers().contains(player.getUniqueId()) && !instance.getPlayerMain().canAddMember(sender, claim)) {
+    	            	player.sendMessage(instance.getLanguage().getMessage("invitation-claim-full"));
     	                return;
     	            }
                     instance.getMain().addClaimMember(claim, playerName)

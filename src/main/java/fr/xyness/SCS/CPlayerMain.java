@@ -35,6 +35,7 @@ import org.bukkit.profile.PlayerTextures;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
+import fr.xyness.SCS.Utils.MemberLimit;
 import fr.xyness.SCS.Types.CPlayer;
 import fr.xyness.SCS.Types.Claim;
 import fr.xyness.SCS.Utils.RecentChecks;
@@ -743,9 +744,8 @@ public class CPlayerMain {
         if (player.hasPermission("scs.admin")) return true;
         CPlayer cPlayer = players.get(player.getUniqueId());
         if (cPlayer == null) return false;
-        int i = claim.getMembers().size();
-        int nb_members = cPlayer.getMaxMembers();
-        return nb_members == 0 || nb_members > i;
+        // max-members counts the players added, not the owner (who is stored among the members)
+        return MemberLimit.canAddOne(claim.getMembers(), claim.getUUID(), cPlayer.getMaxMembers());
     }
     
     /**
