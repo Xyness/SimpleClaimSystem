@@ -567,7 +567,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         Double amount;
                         try {
                             amount = Double.parseDouble(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("claim-distance-must-be-positive")); // Same message
                                 return;
                             }
@@ -605,7 +605,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         Double amount;
                         try {
                             amount = Double.parseDouble(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("max-chunks-total-must-be-positive")); // Same message
                                 return;
                             }
@@ -643,7 +643,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         Double amount;
                         try {
                             amount = Double.parseDouble(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("max-chunks-per-claim-must-be-positive"));
                                 return;
                             }
@@ -681,7 +681,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         Double amount;
                         try {
                             amount = Double.parseDouble(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("claim-cost-must-be-positive"));
                                 return;
                             }
@@ -719,7 +719,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         Double amount;
                         try {
                             amount = Double.parseDouble(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("chunk-cost-must-be-positive"));
                                 return;
                             }
@@ -757,7 +757,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         Double amount;
                         try {
                             amount = Double.parseDouble(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("chunk-cost-multiplier-must-be-positive"));
                                 return;
                             }
@@ -795,7 +795,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         Double amount;
                         try {
                             amount = Double.parseDouble(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("claim-cost-multiplier-must-be-positive"));
                                 return;
                             }
@@ -833,7 +833,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         int amount;
                         try {
                             amount = Integer.parseInt(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("member-limit-must-be-positive"));
                                 return;
                             }
@@ -871,7 +871,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         int amount;
                         try {
                             amount = Integer.parseInt(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("claim-limit-must-be-positive"));
                                 return;
                             }
@@ -909,7 +909,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         int amount;
                         try {
                             amount = Integer.parseInt(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("claim-limit-radius-must-be-positive"));
                                 return;
                             }
@@ -948,7 +948,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         int amount;
                         try {
                             amount = Integer.parseInt(args[3]);
-                            if(amount < 0) {
+                            if(!Double.isFinite(amount) || amount < 0) {
                             	sender.sendMessage(instance.getLanguage().getMessage("teleportation-delay-must-be-positive"));
                                 return;
                             }
@@ -988,7 +988,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 int amount;
                 try {
                     amount = Integer.parseInt(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("claim-limit-must-be-positive"));
                         return;
                     }
@@ -1025,7 +1025,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 int amount;
                 try {
                     amount = Integer.parseInt(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("claim-limit-radius-must-be-positive"));
                         return;
                     }
@@ -1062,7 +1062,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 int amount;
                 try {
                     amount = Integer.parseInt(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("member-limit-must-be-positive"));
                         return;
                     }
@@ -1099,7 +1099,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 int amount;
                 try {
                     amount = Integer.parseInt(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("max-chunks-per-claim-must-be-positive"));
                         return;
                     }
@@ -1136,7 +1136,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 int amount;
                 try {
                     amount = Integer.parseInt(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("max-chunks-total-must-be-positive"));
                         return;
                     }
@@ -1165,7 +1165,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
     	}
     	if(args[0].equalsIgnoreCase("group")) {
     		
-    		if(!instance.getSettings().getGroups().contains(args[2])) {
+    		// By the exact key the settings are kept under: a name that only differs by case passed and then threw
+    		if(!instance.getSettings().getGroups().contains(args[2]) || instance.getSettings().getGroupsSettings().get(args[2]) == null) {
     			sender.sendMessage(instance.getLanguage().getMessage("group-does-not-exists"));
     			return;
     		}
@@ -1174,7 +1175,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("claim-distance-be-positive"));
                         return;
                     }
@@ -1200,7 +1201,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("max-chunks-total-be-positive"));
                         return;
                     }
@@ -1226,7 +1227,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("max-chunks-per-claim-be-positive"));
                         return;
                     }
@@ -1252,7 +1253,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("claim-cost-must-be-positive"));
                         return;
                     }
@@ -1278,7 +1279,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("chunk-cost-must-be-positive"));
                         return;
                     }
@@ -1304,7 +1305,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("claim-cost-multiplier-must-be-positive"));
                         return;
                     }
@@ -1330,7 +1331,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("chunk-cost-multiplier-must-be-positive"));
                         return;
                     }
@@ -1356,7 +1357,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("member-limit-must-be-positive"));
                         return;
                     }
@@ -1382,7 +1383,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("claim-limit-must-be-positive"));
                         return;
                     }
@@ -1408,7 +1409,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("claim-limit-radius-must-be-positive"));
                         return;
                     }
@@ -1434,7 +1435,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 Double amount;
                 try {
                     amount = Double.parseDouble(args[3]);
-                    if(amount < 0) {
+                    if(!Double.isFinite(amount) || amount < 0) {
                     	sender.sendMessage(instance.getLanguage().getMessage("teleportation-delay-must-be-positive"));
                         return;
                     }

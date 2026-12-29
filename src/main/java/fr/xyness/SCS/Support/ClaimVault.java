@@ -56,6 +56,8 @@ public class ClaimVault {
 	 * @return true only if the economy took the whole amount: nothing may be handed over otherwise.
 	 */
 	public boolean withdraw(OfflinePlayer player, double money) {
+		// NaN or Infinity (a cost written so in config.yml) is never sent to the economy: refused
+		if (!Double.isFinite(money)) return false;
 		if (money <= 0) return true;
 		EconomyResponse response = econ.withdrawPlayer(player, money);
 		return response != null && response.transactionSuccess();
@@ -69,6 +71,7 @@ public class ClaimVault {
 	 * @return true if the economy accepted the deposit.
 	 */
 	public boolean deposit(OfflinePlayer player, double money) {
+		if (!Double.isFinite(money)) return false;
 		if (money <= 0) return true;
 		EconomyResponse response = econ.depositPlayer(player, money);
 		return response != null && response.transactionSuccess();
