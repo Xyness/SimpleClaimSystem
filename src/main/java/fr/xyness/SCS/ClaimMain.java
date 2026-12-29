@@ -164,6 +164,18 @@ public class ClaimMain {
     	});
     }
 
+    /**
+     * A copy of the default settings of the config, each role its own map: a claim that changes one of them never
+     * changes the defaults or another claim.
+     *
+     * @return the default settings, by role
+     */
+    private Map<String, LinkedHashMap<String, Boolean>> copyDefaultPermissions() {
+    	Map<String, LinkedHashMap<String, Boolean>> copy = new HashMap<>();
+    	instance.getSettings().getDefaultValues().forEach((role, perms) -> copy.put(role, new LinkedHashMap<>(perms)));
+    	return copy;
+    }
+
     /** Whether this server has World#getChunkAt(x, z, generate). */
     private static boolean hasLazyChunks() {
     	try {
@@ -4569,25 +4581,28 @@ public class ClaimMain {
     		int id = findFreeId(buyerId);
     		String new_name = "claim-" + String.valueOf(id);
     		
-    		// Add the new owner to members if not member, and remove the old owner
-    		CustomSet<UUID> members = new CustomSet<>(claim.getMembers());
+    		// A sold claim is handed over clean: the buyer is its only member, nobody is banned, and its settings are
+    		// the default ones. Kept, the seller's members (a second account of the seller, say) still had access, and
+    		// the settings the seller opened stayed open.
+    		CustomSet<UUID> members = new CustomSet<>();
     		members.add(buyerId);
-    		members.remove(sellerId);
-    		String members_string = members.stream().map(UUID::toString).collect(Collectors.joining(";"));
-    		
+    		String members_string = buyerId.toString();
+    		String defaultPermissions = instance.getSettings().getDefaultValuesCode("all");
+
     		// Update database
     		try (Connection connection = instance.getDataSource().getConnection()) {
     			connection.setAutoCommit(false);
     			try (PreparedStatement preparedStatement = connection.prepareStatement(
-    					"UPDATE scs_claims_1 SET id_claim = ?, owner_uuid = ?, owner_name = ?, members = ?, claim_name = ?, for_sale = 0, sale_price = 0 WHERE owner_uuid = ? AND id_claim = ? AND claim_name = ? AND for_sale <> 0")) {
+    					"UPDATE scs_claims_1 SET id_claim = ?, owner_uuid = ?, owner_name = ?, members = ?, claim_name = ?, for_sale = 0, sale_price = 0, bans = '', permissions = ? WHERE owner_uuid = ? AND id_claim = ? AND claim_name = ? AND for_sale <> 0")) {
     				preparedStatement.setInt(1, id);
     				preparedStatement.setString(2, buyerId.toString());
     				preparedStatement.setString(3, buyerName);
     				preparedStatement.setString(4, members_string);
     				preparedStatement.setString(5, new_name);
-    				preparedStatement.setString(6, sellerId.toString());
-    				preparedStatement.setInt(7, oldId);
-    				preparedStatement.setString(8, oldName);
+    				preparedStatement.setString(6, defaultPermissions);
+    				preparedStatement.setString(7, sellerId.toString());
+    				preparedStatement.setInt(8, oldId);
+    				preparedStatement.setString(9, oldName);
     				int rows = preparedStatement.executeUpdate();
     				if (rows != 1) {
     					connection.rollback();
@@ -4620,11 +4635,16 @@ public class ClaimMain {
     		claim.setId(id);
     		claim.setUUID(buyerId);
     		claim.setMembers(members);
+    		claim.setBans(new CustomSet<>());
+    		claim.setPermissions(copyDefaultPermissions());
     		claim.setSale(false);
     		claim.setPrice(0);
     		playerClaims.computeIfAbsent(buyerId, k -> new CustomSet<>()).add(claim);
     		chunks = claim.getChunks();
     	}
+    	// The default settings may differ on weather and fly from the seller's.
+    	updateWeatherChunk(claim);
+    	updateFlyChunk(claim);
     	
     	// Update the claims count of both sides
     	if (!SERVER_UUID.equals(sellerId)) {
