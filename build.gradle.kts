@@ -34,7 +34,8 @@ repositories {
 dependencies {
     compileOnly(libs.authlib)
     implementation(libs.hikaricp)
-    implementation(libs.bmutils)
+    // Not used by the code: it only put two classes in the jar under their own names
+    compileOnly(libs.bmutils)
     compileOnly(libs.folia.api)
     compileOnly(libs.flow.math)
     compileOnly(libs.floodgate)
@@ -64,6 +65,10 @@ tasks.withType<JavaCompile> {
 tasks.shadowJar {
     archiveFileName.set("SimpleClaimSystem-${project.version}.jar")
     relocate("com.zaxxer.hikari", "fr.xyness.libs.hikari")
+    // slf4j-api (needed by HikariCP) is the server's own: bundled under its own name it could clash with another plugin's copy
+    dependencies {
+        exclude(dependency("org.slf4j:.*"))
+    }
 
     minimize()
 }
