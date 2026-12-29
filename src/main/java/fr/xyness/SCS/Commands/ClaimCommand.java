@@ -46,6 +46,7 @@ import fr.xyness.SCS.Guis.Bedrock.BClaimMembersGui;
 import fr.xyness.SCS.Guis.Bedrock.BClaimSettingsGui;
 import fr.xyness.SCS.Types.CPlayer;
 import fr.xyness.SCS.Types.Claim;
+import fr.xyness.SCS.Utils.InvitedClaim;
 import fr.xyness.SCS.Types.CustomSet;
 import fr.xyness.SCS.Types.WorldMode;
 import net.md_5.bungee.api.chat.ClickEvent;
@@ -73,6 +74,24 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
     /** A map of invitations (changed from the server thread and from the expiry tasks: concurrent maps) */
     public static Map<Player, Map<Player,String>> invitations = new ConcurrentHashMap<>();
     public static Map<Player, Map<Player,LocalDateTime>> invitationsTime = new ConcurrentHashMap<>();
+    /** The claim each single-claim invitation was sent for (the name alone could find another claim later) */
+    private static final Map<Player, Map<Player,Claim>> invitationClaims = new ConcurrentHashMap<>();
+
+    /**
+     * Takes out the claim an invitation was sent for.
+     *
+     * @param sender the player who sent it
+     * @param target the player it was sent to
+     * @return the claim, or null for an invitation to all the sender's claims (or none)
+     */
+    private static Claim takeInvitedClaim(Player sender, Player target) {
+    	Claim[] taken = new Claim[1];
+    	invitationClaims.computeIfPresent(sender, (k, m) -> {
+    		taken[0] = m.remove(target);
+    		return m.isEmpty() ? null : m;
+    	});
+    	return taken[0];
+    }
 
     /**
      * Forgets the invitations a player sent or received (they left): the maps held them until the server stopped.
@@ -82,10 +101,13 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
     public static void forgetInvitations(Player player) {
     	invitations.remove(player);
     	invitationsTime.remove(player);
+    	invitationClaims.remove(player);
     	invitations.values().forEach(m -> m.remove(player));
     	invitationsTime.values().forEach(m -> m.remove(player));
+    	invitationClaims.values().forEach(m -> m.remove(player));
     	invitations.values().removeIf(Map::isEmpty);
     	invitationsTime.values().removeIf(Map::isEmpty);
+    	invitationClaims.values().removeIf(Map::isEmpty);
     }
 	
     /** Instance of SimpleClaimSystem */
@@ -743,6 +765,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                         return;
                 	}
                 	invitations.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, "*");
+                	takeInvitedClaim(player, target);
                 	LocalDateTime date = LocalDateTime.now();
                 	invitationsTime.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, date);
                 	player.sendMessage(instance.getLanguage().getMessage("player-invite-other").replace("%player%", targetName));
@@ -866,6 +889,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                     return;
             	}
             	invitations.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, claim.getName());
+            	invitationClaims.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, claim);
             	LocalDateTime date = LocalDateTime.now();
             	invitationsTime.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, date);
             	player.sendMessage(instance.getLanguage().getMessage("player-invite-other").replace("%player%", targetName));
@@ -903,6 +927,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 			if(invitationsTime.get(player).isEmpty()) {
                 				invitationsTime.remove(player);
                 			}
+                			takeInvitedClaim(player, target);
                 		}
             		}
             		
@@ -1207,6 +1232,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
     			if(invitationsTime.get(player).isEmpty()) {
     				invitationsTime.remove(player);
     			}
+    			takeInvitedClaim(player, target);
     			player.sendMessage(instance.getLanguage().getMessage("player-cancel-invitation").replace("%player%", target.getName()));
     		} else {
     			player.sendMessage(instance.getLanguage().getMessage("player-do-not-invite").replace("%player%", target.getName()));
@@ -1229,6 +1255,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
     		}
     		if(invitations.containsKey(sender) && invitations.get(sender).containsKey(player)) {
     			String claimName = invitations.get(sender).get(player);
+    			Claim invitedClaim = takeInvitedClaim(sender, player);
     			invitations.get(sender).remove(player);
     			if(invitations.get(sender).isEmpty()) {
     				invitations.remove(sender);
@@ -1254,7 +1281,10 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
 	                        return null;
 	                    });
     			} else {
-    	            Claim claim = instance.getMain().getClaimByName(claimName, sender);
+    	            // The very claim the invitation was for, still the sender's: not another one that took its name since
+    	            Claim claim = invitedClaim != null
+    	            		? InvitedClaim.stillOwned(invitedClaim, instance.getMain().getPlayerClaims(sender.getUniqueId()))
+    	            		: instance.getMain().getClaimByName(claimName, sender);
     	            if (claim == null) {
     	            	player.sendMessage(instance.getLanguage().getMessage("claim-player-not-found"));
     	                return;
@@ -1295,6 +1325,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	return;
     		}
     		if(invitations.containsKey(sender) && invitations.get(sender).containsKey(player)) {
+    			takeInvitedClaim(sender, player);
     			invitations.get(sender).remove(player);
     			if(invitations.get(sender).isEmpty()) {
     				invitations.remove(sender);
@@ -1731,6 +1762,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                     return;
             	}
             	invitations.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, claim.getName());
+            	invitationClaims.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, claim);
             	LocalDateTime date = LocalDateTime.now();
             	invitationsTime.computeIfAbsent(player, k -> new ConcurrentHashMap<>()).put(target, date);
             	player.sendMessage(instance.getLanguage().getMessage("player-invite-other").replace("%player%", targetName));
@@ -1770,6 +1802,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 			if(invitationsTime.get(player).isEmpty()) {
                 				invitationsTime.remove(player);
                 			}
+                			takeInvitedClaim(player, target);
                 		}
             		}
             		
