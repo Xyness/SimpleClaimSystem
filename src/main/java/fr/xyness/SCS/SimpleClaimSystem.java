@@ -1098,6 +1098,32 @@ public class SimpleClaimSystem extends JavaPlugin {
     }
 
     /**
+     * An index on (owner_uuid, claim_name): every change of a claim finds its row by these two columns, which read
+     * the whole table without it. Not unique: a database that already holds two claims of the same name for one owner
+     * would refuse it. A failure only costs speed, so it is logged and the plugin goes on.
+     *
+     * @param connection a connection to the database
+     * @param mysql whether it is MySQL (a TEXT column needs a prefix length there)
+     */
+    private void ensureClaimsIndex(Connection connection, boolean mysql) {
+    	String name = "idx_scs_claims_owner_name";
+    	try {
+    		try (ResultSet rs = connection.getMetaData().getIndexInfo(connection.getCatalog(), null, "scs_claims_1", false, true)) {
+    			while (rs.next()) {
+    				if (name.equalsIgnoreCase(rs.getString("INDEX_NAME"))) return;
+    			}
+    		}
+    		try (Statement stmt = connection.createStatement()) {
+    			stmt.executeUpdate(mysql
+    					? "CREATE INDEX " + name + " ON scs_claims_1 (owner_uuid, claim_name(64))"
+    					: "CREATE INDEX IF NOT EXISTS " + name + " ON scs_claims_1 (owner_uuid, claim_name)");
+    		}
+    	} catch (SQLException e) {
+    		getLogger().warning("Could not add the index " + name + " to scs_claims_1 (the plugin works without it, slower on big databases): " + e.getMessage());
+    	}
+    }
+
+    /**
      * Opens a database connection pool and creates the tables it needs.
      *
      * @param distant MySQL (true) or the local SQLite file (false)
@@ -1154,6 +1180,7 @@ public class SimpleClaimSystem extends JavaPlugin {
                     		
                     		sql = "UPDATE scs_claims_1 SET owner_uuid = '" + ClaimMain.SERVER_UUID.toString() + "' WHERE owner_uuid = 'none';";
                     		stmt.executeUpdate(sql);
+                    		ensureClaimsIndex(connection, true);
                     } catch (SQLException e) {
                         info(ChatColor.RED + (starting ? "Error creating tables, using local db." : "Error creating tables."));
                         source.close();
@@ -1225,6 +1252,7 @@ public class SimpleClaimSystem extends JavaPlugin {
                     stmt.executeUpdate(sql);
             		sql = "UPDATE scs_claims_1 SET owner_uuid = '" + ClaimMain.SERVER_UUID.toString() + "' WHERE owner_uuid = 'none';";
             		stmt.executeUpdate(sql);
+            		ensureClaimsIndex(connection, false);
                 }
             }
         } catch (SQLException e) {
