@@ -1591,7 +1591,9 @@ public class SimpleClaimSystem extends JavaPlugin {
             FileConfiguration defConfig = YamlConfiguration.loadConfiguration(new InputStreamReader(defLangStream, StandardCharsets.UTF_8));
             File langFile = new File(getDataFolder() + File.separator + "langs", file);
             if (!langFile.exists()) return;
-            FileConfiguration customConfig = YamlConfiguration.loadConfiguration(langFile);
+            // A file that cannot be read is never written over with the default messages
+            FileConfiguration customConfig = loadYamlStrict(langFile, null);
+            if (customConfig == null) return;
             boolean needSave = false;
 
             // Add missing keys
@@ -1629,7 +1631,15 @@ public class SimpleClaimSystem extends JavaPlugin {
             saveDefaultConfig();
         }
 
-        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+        // A config.yml that cannot be read (a tab, a missing quote) loaded as an empty file: every default was then
+        // added and saved over the administrator's groups, players and worlds. It is left as it is now, and the
+        // plugin runs on the values of the jar until it is fixed.
+        FileConfiguration config = loadYamlStrict(configFile, null);
+        configUnreadable = config == null;
+        if (config == null) {
+        	getLogger().severe("config.yml cannot be read: it is left as it is, and the default values are used until it is fixed (then /scs reload).");
+        	return;
+        }
         InputStream defConfigStream = getResource("config.yml");
         if (defConfigStream == null) return;
         YamlConfiguration defConfig = YamlConfiguration.loadConfiguration(new InputStreamReader(defConfigStream));
@@ -1668,6 +1678,40 @@ public class SimpleClaimSystem extends JavaPlugin {
         }
     }
     
+    /** Whether config.yml could not be read: nothing writes it then (see {@link #updateConfigWithDefaults()}). */
+    private volatile boolean configUnreadable = false;
+
+    /**
+     * Saves config.yml, unless it could not be read: the file is the administrator's to fix, the values in use are
+     * the jar's defaults.
+     */
+    @Override
+    public void saveConfig() {
+    	if (configUnreadable) return;
+    	super.saveConfig();
+    }
+
+    /**
+     * Reads a YAML file strictly: an error in it is an error here, not an empty file. A file that does not exist
+     * reads as empty.
+     *
+     * @param file the file
+     * @param sender who to tell when it cannot be read (may be null)
+     * @return the file's content, or null if it cannot be read (logged)
+     */
+    public YamlConfiguration loadYamlStrict(File file, org.bukkit.command.CommandSender sender) {
+    	YamlConfiguration yaml = new YamlConfiguration();
+    	if (!file.exists()) return yaml;
+    	try {
+    		yaml.load(file);
+    		return yaml;
+    	} catch (java.io.IOException | org.bukkit.configuration.InvalidConfigurationException e) {
+    		getLogger().severe(file.getName() + " cannot be read, it is left as it is: " + e.getMessage());
+    		if (sender != null) sender.sendMessage(getLanguage().getMessage("config-file-unreadable").replace("%file%", file.getName()));
+    		return null;
+    	}
+    }
+
     /**
      * Adds missing keys from the default group to all other groups.
      *

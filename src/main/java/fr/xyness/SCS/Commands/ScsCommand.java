@@ -577,7 +577,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".claim-distance", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -614,7 +615,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".max-chunks-total", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -651,7 +653,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".max-chunks-per-claim", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -688,7 +691,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".claim-cost", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -725,7 +729,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".chunk-cost", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -762,7 +767,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".chunk-cost-multiplier", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -799,7 +805,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".claim-cost-multiplier", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -836,7 +843,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".max-members", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -873,7 +881,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".max-claims", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -910,7 +919,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".max-radius-claims", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -948,7 +958,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                         }
                         
                         File configFile = new File(instance.getDataFolder(), "config.yml");
-                        FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                        FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                         config.set("players."+targetName+".teleportation-delay", amount);
                         if(p.isOnline()) {
                         	UUID targetId = p.getUniqueId();
@@ -987,7 +998,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 int current = cTarget.getMaxClaims();
                 // 0 is unlimited, and stays so
                 int new_amount = current == 0 ? 0 : current+amount;
@@ -1023,7 +1035,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 int current = cTarget.getMaxRadiusClaims();
                 // 0 is unlimited, and stays so
                 int new_amount = current == 0 ? 0 : current+amount;
@@ -1059,7 +1072,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 int current = cTarget.getMaxMembers();
                 // 0 is unlimited, and stays so
                 int new_amount = current == 0 ? 0 : current+amount;
@@ -1095,7 +1109,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 int current = cTarget.getMaxChunksPerClaim();
                 // 0 is unlimited, and stays so
                 int new_amount = current == 0 ? 0 : current+amount;
@@ -1131,7 +1146,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 int current = cTarget.getMaxChunksTotal();
                 // 0 is unlimited, and stays so
                 int new_amount = current == 0 ? 0 : current+amount;
@@ -1168,7 +1184,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".claim-distance", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("claim-distance", amount);
                 try {
@@ -1193,7 +1210,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".max-chunks-total", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("max-chunks-total", amount);
                 try {
@@ -1218,7 +1236,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".max-chunks-per-claim", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("max-chunks-per-claim", amount);
                 try {
@@ -1243,7 +1262,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".claim-cost", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("claim-cost", amount);
                 try {
@@ -1268,7 +1288,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".chunk-cost", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("chunk-cost", amount);
                 try {
@@ -1293,7 +1314,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".claim-cost-multiplier", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("claim-cost-multiplier", amount);
                 try {
@@ -1318,7 +1340,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".chunk-cost-multiplier", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("chunk-cost-multiplier", amount);
                 try {
@@ -1343,7 +1366,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".max-members", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("max-members", amount);
                 try {
@@ -1368,7 +1392,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".max-claims", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("max-claims", amount);
                 try {
@@ -1393,7 +1418,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".max-radius-claims", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("max-radius-claims", amount);
                 try {
@@ -1418,7 +1444,8 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
                 }
                 
                 File configFile = new File(instance.getDataFolder(), "config.yml");
-                FileConfiguration config = YamlConfiguration.loadConfiguration(configFile);
+                FileConfiguration config = instance.loadYamlStrict(configFile, sender);
+                if (config == null) return;
                 config.set("groups."+args[2]+".teleportation-delay", amount);
                 instance.getSettings().getGroupsSettings().get(args[2]).put("teleportation-delay", amount);
                 try {
