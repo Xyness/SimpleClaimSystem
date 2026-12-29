@@ -48,6 +48,7 @@ import fr.xyness.SCS.Types.Claim;
 import fr.xyness.SCS.Types.CustomSet;
 import fr.xyness.SCS.Types.SafeChunk;
 import fr.xyness.SCS.Types.WorldMode;
+import fr.xyness.SCS.Utils.ClaimNames;
 
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 
@@ -5052,6 +5053,11 @@ public class ClaimMain {
     					}
     					instance.executeEntitySync(player, () -> {
     						player.sendMessage(instance.getLanguage().getMessage("buy-claim-success").replace("%name%", oldName).replace("%price%", formattedPrice).replace("%owner%", sellerName.equalsIgnoreCase("*") ? "protected areas" : sellerName).replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol")));
+    						// A name the buyer already had: they are told the one it took.
+    						String newName = claim.getName();
+    						if (!ClaimNames.isNumbered(oldName) && !oldName.equals(newName)) {
+    							player.sendMessage(instance.getLanguage().getMessage("buy-claim-renamed").replace("%old-name%", oldName).replace("%name%", newName));
+    						}
     						if (onBought != null) onBought.run();
     					});
     					if (!SERVER_UUID.equals(sellerId)) {
@@ -5076,9 +5082,9 @@ public class ClaimMain {
     private boolean transferSoldClaim(Claim claim, UUID buyerId, String buyerName, UUID sellerId, String oldName, int oldId) {
     	Set<Chunk> chunks;
     	synchronized (claimWriteLock) {
-    		// Set the new name of the bought claim
+    		// The bought claim keeps its name; the buyer's next free one ("name-2"...) when they already have one of it
     		int id = findFreeId(buyerId);
-    		String new_name = "claim-" + String.valueOf(id);
+    		String new_name = ClaimNames.forNewOwner(oldName, id, name -> checkName(buyerId, name));
     		
     		// A sold claim is handed over clean: the buyer is its only member, nobody is banned, and its settings are
     		// the default ones. Kept, the seller's members (a second account of the seller, say) still had access, and
