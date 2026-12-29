@@ -5394,67 +5394,77 @@ public class ClaimMain {
     public CompletableFuture<Boolean> mergeClaims(Claim claim1, CustomSet<Claim> claims) {
         return claimTask(() -> {
             try {
-	            
-	            // Collect chunks from claims and update listClaims map and add new chunks
-	            claims.forEach(claim -> {
+            	UUID uuid = claim1.getUUID();
+            	String uuid_string = uuid.toString();
+            	synchronized (claimWriteLock) {
+            		// All of them still the owner's, none being bought: a stale caller merges nothing
+            		CustomSet<Claim> ownerClaims = playerClaims.get(uuid);
+            		if (ownerClaims == null || !ownerClaims.contains(claim1) || salesInProgress.contains(claim1)) return false;
+            		for (Claim claim : claims) {
+            			if (claim == claim1 || !ownerClaims.contains(claim) || salesInProgress.contains(claim)) return false;
+            		}
+
+            		// The database first, in one transaction: the main claim gets the chunks, the others go
+            		Set<Chunk> merged = new CustomSet<>(claim1.getChunks());
+            		claims.forEach(claim -> merged.addAll(claim.getChunks()));
+            		String chunksData = serializeChunks(merged);
+            		try (Connection connection = instance.getDataSource().getConnection()) {
+            			connection.setAutoCommit(false);
+            			try {
+            				try (PreparedStatement preparedStatement = connection.prepareStatement("UPDATE scs_claims_1 SET chunks = ? WHERE owner_uuid = ? AND claim_name = ?")) {
+            					preparedStatement.setString(1, chunksData);
+            					preparedStatement.setString(2, uuid_string);
+            					preparedStatement.setString(3, claim1.getName());
+            					preparedStatement.executeUpdate();
+            				}
+            				try (PreparedStatement preparedStatement = connection.prepareStatement("DELETE FROM scs_claims_1 WHERE owner_uuid = ? AND claim_name = ?")) {
+            					for (Claim claim : claims) {
+            						preparedStatement.setString(1, uuid_string);
+            						preparedStatement.setString(2, claim.getName());
+            						preparedStatement.addBatch();
+            					}
+            					preparedStatement.executeBatch();
+            				}
+            				connection.commit();
+            			} catch (SQLException e) {
+            				connection.rollback();
+            				throw e;
+            			} finally {
+            				connection.setAutoCommit(true);
+            			}
+            		} catch (SQLException e) {
+            			instance.getLogger().severe("Failed to merge claims in database, nothing was changed: " + e.getMessage());
+            			e.printStackTrace();
+            			return false;
+            		}
+
+            		// Then the claims in use, in the same step
+            		for (Claim claim : claims) {
+            			Set<Chunk> chunks = claim.getChunks();
+            			chunks.forEach(c -> listClaims.put(c, claim1));
+            			claim1.addChunks(chunks);
+            		}
+            		ownerClaims.removeAll(claims);
+            	}
+
+	            // Boss bars, maps, weather and fly of the merged chunks
+	            for (Claim claim : claims) {
 	            	Set<Chunk> chunks = claim.getChunks();
-	            	chunks.forEach(c -> listClaims.put(c, claim1));
-	            	claim1.addChunks(chunks);
 	            	instance.executeSync(() -> instance.getBossBars().activateBossBar(chunks));
-	                if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().updateName(claim1);
-	                if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().updateName(claim1);
-	                if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().updateName(claim1);
-	                updateWeatherChunk(claim1);
-	                updateFlyChunk(claim1);
 	                getMapAutoForChunks(chunks);
-	            });
-	            
-	            // Get uuid of the owner
-	            UUID uuid = claim1.getUUID();
-	            String uuid_string = uuid.toString();
-	            String owner = claim1.getOwner();
-	            if(!owner.equals("*")) {
-		            Player player = Bukkit.getPlayerExact(owner);
-		            if(player != null && player.isOnline()) {
-		            	// Update claims count of player
-			            CPlayer cPlayer = instance.getPlayerMain().getCPlayer(uuid);
-			            cPlayer.setClaimsCount(cPlayer.getClaimsCount()-claims.size());
-		            }
 	            }
-		            
-	            // Remove claims from player's claims
-	            Set<Claim> toRemove = new HashSet<>(claims);
-	            instance.executeSync(() -> {
-	                playerClaims.computeIfAbsent(uuid, k -> new CustomSet<>()).removeAll(toRemove);
-	            });
-	            
-	            // Serialize chunks
-	            String chunksData = serializeChunks(claim1.getChunks());
-	            
-	            // Update database
-	            try (Connection connection = instance.getDataSource().getConnection()) {
-	                String updateQuery = "UPDATE scs_claims_1 SET chunks = ? WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(updateQuery)) {
-	                    preparedStatement.setString(1, chunksData);
-	                    preparedStatement.setString(2, uuid_string);
-	                    preparedStatement.setString(3, claim1.getName());
-	                    preparedStatement.executeUpdate();
-	                }
-	                String deleteQuery = "DELETE FROM scs_claims_1 WHERE owner_uuid = ? AND claim_name = ?";
-	                try (PreparedStatement preparedStatement = connection.prepareStatement(deleteQuery)) {
-	                	for(Claim claim : claims) {
-	                        preparedStatement.setString(1, uuid_string);
-	                        preparedStatement.setString(2, claim.getName());
-	                        preparedStatement.addBatch();
-	                	};
-	                	preparedStatement.executeBatch();
-	                }
-	                return true;
-	            } catch (SQLException e) {
-	                instance.getLogger().severe("Failed to merge claims in database: " + e.getMessage());
-	                e.printStackTrace();
-	                return false;
+	            if (instance.getSettings().getBooleanSetting("dynmap")) instance.getDynmap().updateName(claim1);
+	            if (instance.getSettings().getBooleanSetting("bluemap")) instance.getBluemap().updateName(claim1);
+	            if (instance.getSettings().getBooleanSetting("pl3xmap")) instance.getPl3xMap().updateName(claim1);
+	            updateWeatherChunk(claim1);
+	            updateFlyChunk(claim1);
+
+	            // Update claims count of the owner
+	            if (!SERVER_UUID.equals(uuid)) {
+	            	CPlayer cPlayer = instance.getPlayerMain().getCPlayer(uuid);
+	            	if (cPlayer != null) cPlayer.setClaimsCount(cPlayer.getClaimsCount()-claims.size());
 	            }
+	            return true;
             } catch (Exception e) {
                 instance.getLogger().severe("Failed to merge claims: " + e.getMessage());
                 e.printStackTrace();

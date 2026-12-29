@@ -1030,4 +1030,5 @@ forceunclaim-confirm: "§eThis deletes the claim §f%name%§e of §f%owner%§e f
 unclaim-protected-area-confirm: "§eThis deletes the protected area §f%name%§e for good. Type §f/unclaim§e again within 10 seconds to do it."
 reset-all-settings-confirm: "§eThis puts the default settings back on every one of these claims. A copy of the claims is made first (local database). Type the command again within 10 seconds to do it."
 config-file-unreadable: "§c%file% cannot be read (see the console): nothing was changed."
+merge-lists-not-kept: "§eThe members and bans of the merged claims were not carried over: only those of §f%claim-name%§e stay (%count% players not kept)."
 

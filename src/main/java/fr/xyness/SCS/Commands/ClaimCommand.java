@@ -362,10 +362,17 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             	player.sendMessage(instance.getLanguage().getMessage("chunks-must-be-from-same-world"));
             	return;
             }
+            // The members and bans of the other claims are not carried over: said, they used to go silently
+            Set<UUID> notKept = new HashSet<>();
+            claims.forEach(c -> { notKept.addAll(c.getMembers()); notKept.addAll(c.getBans()); });
+            notKept.removeAll(claim1.getMembers());
+            notKept.removeAll(claim1.getBans());
+            notKept.remove(player.getUniqueId());
             instance.getMain().mergeClaims(claim1, claims)
             	.thenAccept(success -> {
             		if (success) {
             			player.sendMessage(instance.getLanguage().getMessage("claims-are-now-merged").replace("%claim-name%", claim1.getName()));
+            			if (!notKept.isEmpty()) player.sendMessage(instance.getLanguage().getMessage("merge-lists-not-kept").replace("%claim-name%", claim1.getName()).replace("%count%", String.valueOf(notKept.size())));
             			if (instance.getSettings().getBooleanSetting("claim-particles")) instance.getMain().displayChunks(player, new CustomSet<>(claim1.getChunks()), true, false);
             		} else {
             			player.sendMessage(instance.getLanguage().getMessage("error"));
