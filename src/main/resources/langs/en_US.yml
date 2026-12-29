@@ -640,6 +640,7 @@ main-lore: "§7Go to the main page"
 
 unclaim-title: "§fUnclaim"
 unclaim-lore: "§7Delete this claim?"
+unclaim-click-again: "§c▸ Click again to delete this claim"
 
 teleport-claim-title: "§fTeleport"
 teleport-claim-lore: "§7Teleport to the claim's spawn"

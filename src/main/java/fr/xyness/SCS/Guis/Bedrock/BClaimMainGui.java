@@ -1,6 +1,5 @@
 package fr.xyness.SCS.Guis.Bedrock;
 
-import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import org.geysermc.cumulus.form.SimpleForm;
@@ -9,6 +8,7 @@ import org.geysermc.floodgate.api.FloodgateApi;
 import org.geysermc.floodgate.api.player.FloodgatePlayer;
 
 import fr.xyness.SCS.SimpleClaimSystem;
+import fr.xyness.SCS.Commands.UnclaimCommand;
 import fr.xyness.SCS.Types.Claim;
 
 /**
@@ -84,7 +84,9 @@ public class BClaimMainGui {
 		        		break;
 		        	case 5:
 		        		if(checkPermButton(player,"unclaim")) {
-		        			Bukkit.dispatchCommand(player, "unclaim "+claim.getName());
+		        			// Never deleted by one tap: the confirmation form first, whatever claim-confirmation says
+		        			UnclaimCommand.isOnDelete.put(player, claim.getName());
+		        			new BUnclaimConfirmationGui(player, instance);
 		        		}
 		        		break;
 	        	}

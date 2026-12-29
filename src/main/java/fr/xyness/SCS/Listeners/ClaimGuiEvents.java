@@ -1,5 +1,6 @@
 package fr.xyness.SCS.Listeners;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.bukkit.Bukkit;
@@ -45,6 +46,7 @@ import fr.xyness.SCS.Types.CPlayer;
 import fr.xyness.SCS.Types.Claim;
 import fr.xyness.SCS.Types.GuiSettings;
 import fr.xyness.SCS.Types.GuiSlot;
+import fr.xyness.SCS.Utils.SecondClick;
 
 /**
  * Event listener for claim guis events.
@@ -60,6 +62,53 @@ public class ClaimGuiEvents implements Listener {
     
     
     
+    /** The Unclaim button of the claim menus: it deletes on a second click within 5 seconds, never on one click. */
+    private static final SecondClick UNCLAIM_BUTTON = new SecondClick(5000);
+
+    /**
+     * A click on a claim menu's Unclaim button. The first click arms it and adds a "click again" line to its lore;
+     * a second click within 5 seconds deletes the claim, whatever claim-confirmation says.
+     *
+     * @param event the click
+     * @param player the player who clicked
+     * @param claim the claim of the menu
+     */
+    private void unclaimButton(InventoryClickEvent event, Player player, Claim claim) {
+    	if(!instance.getPlayerMain().checkPermPlayer(player, "scs.command.unclaim")) return;
+    	if (UNCLAIM_BUTTON.click(player.getUniqueId(), claim.getName())) {
+    		player.closeInventory();
+    		// Confirmed here: the command deletes at once, without the confirmation menu of claim-confirmation
+    		UnclaimCommand.isOnDelete.put(player, claim.getName());
+    		Bukkit.dispatchCommand(player, "unclaim "+claim.getName());
+    		UnclaimCommand.isOnDelete.remove(player);
+    		return;
+    	}
+    	Inventory top = event.getView().getTopInventory();
+    	int slot = event.getSlot();
+    	ItemStack button = top.getItem(slot);
+    	if (button == null) return;
+    	ItemStack original = button.clone();
+    	ItemMeta meta = button.getItemMeta();
+    	if (meta != null) {
+    		List<String> lore = meta.hasLore() ? new ArrayList<>(meta.getLore()) : new ArrayList<>();
+    		lore.add(instance.getLanguage().getMessage("unclaim-click-again"));
+    		meta.setLore(lore);
+    		button.setItemMeta(meta);
+    		top.setItem(slot, button);
+    	}
+    	// Back to its usual lore once the window is over, if the same menu is still open
+    	Runnable restore = () -> {
+    		if (UNCLAIM_BUTTON.isArmed(player.getUniqueId(), claim.getName())) return;
+    		if (player.getOpenInventory().getTopInventory() == top && top.getItem(slot) != null) top.setItem(slot, original);
+    	};
+    	long ticks = UNCLAIM_BUTTON.windowMillis() / 50 + 1;
+    	if (instance.isFolia()) {
+    		player.getScheduler().runDelayed(instance, t -> restore.run(), null, ticks);
+    	} else {
+    		Bukkit.getScheduler().runTaskLater(instance, restore, ticks);
+    	}
+    }
+
     /**
      * Constructor for ClaimGuiEvents.
      *
@@ -427,9 +476,7 @@ public class ClaimGuiEvents implements Listener {
         			new ClaimListGui(player,1,"owner", instance);
         			return;
         		case "Unclaim":
-        			if(!instance.getPlayerMain().checkPermPlayer(player, "scs.command.unclaim")) return;
-                	player.closeInventory();
-                	Bukkit.dispatchCommand(player, "unclaim "+claim.getName());
+        			unclaimButton(event, player, claim);
         			return;
         	}
             String action = guiSlot.getAction();
@@ -515,9 +562,7 @@ public class ClaimGuiEvents implements Listener {
         			new ClaimListGui(player,1,"owner", instance);
         			return;
         		case "Unclaim":
-        			if(!instance.getPlayerMain().checkPermPlayer(player, "scs.command.unclaim")) return;
-                	player.closeInventory();
-                	Bukkit.dispatchCommand(player, "unclaim "+claim.getName());
+        			unclaimButton(event, player, claim);
         			return;
         	}
             String action = guiSlot.getAction();
@@ -630,9 +675,7 @@ public class ClaimGuiEvents implements Listener {
         			new ClaimListGui(player,1,"owner", instance);
         			return;
         		case "Unclaim":
-        			if(!instance.getPlayerMain().checkPermPlayer(player, "scs.command.unclaim")) return;
-                	player.closeInventory();
-                	Bukkit.dispatchCommand(player, "unclaim "+claim.getName());
+        			unclaimButton(event, player, claim);
         			return;
         		case "BackPage":
                 	int page = cPlayer.getGuiPage();
@@ -726,9 +769,7 @@ public class ClaimGuiEvents implements Listener {
         			new ClaimListGui(player,1,"owner", instance);
         			return;
         		case "Unclaim":
-        			if(!instance.getPlayerMain().checkPermPlayer(player, "scs.command.unclaim")) return;
-                	player.closeInventory();
-                	Bukkit.dispatchCommand(player, "unclaim "+claim.getName());
+        			unclaimButton(event, player, claim);
         			return;
         		case "BackPage":
                 	int page = cPlayer.getGuiPage();
@@ -815,9 +856,7 @@ public class ClaimGuiEvents implements Listener {
         			new ClaimListGui(player,1,"owner", instance);
         			return;
         		case "Unclaim":
-        			if(!instance.getPlayerMain().checkPermPlayer(player, "scs.command.unclaim")) return;
-                	player.closeInventory();
-                	Bukkit.dispatchCommand(player, "unclaim "+claim.getName());
+        			unclaimButton(event, player, claim);
         			return;
         		case "BackPage":
                 	int page = cPlayer.getGuiPage();
