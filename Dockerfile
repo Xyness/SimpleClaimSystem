@@ -5,8 +5,8 @@ RUN apt-get update && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/*
 
-# JDK 22 from Adoptium
-RUN curl -L -o /tmp/openjdk-22.tar.gz https://api.adoptium.net/v3/binary/latest/22/ga/linux/x64/jdk/hotspot/normal/eclipse && \
+# JDK 22 from Adoptium, pinned: "latest" made two builds of the same commit differ
+RUN curl -L -o /tmp/openjdk-22.tar.gz https://api.adoptium.net/v3/binary/version/jdk-22.0.2%2B9/linux/x64/jdk/hotspot/normal/eclipse && \
     mkdir -p /usr/local/jdk-22 && \
     tar -xvzf /tmp/openjdk-22.tar.gz --strip-components=1 -C /usr/local/jdk-22 && \
     ln -s /usr/local/jdk-22/bin/java /usr/bin/java && \
