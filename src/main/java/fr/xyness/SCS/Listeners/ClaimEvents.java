@@ -247,6 +247,52 @@ public class ClaimEvents implements Listener {
 	}
 	
 	/**
+	 * Whether something shot by a block (a dispenser) may hurt what stands in a claim: yes from inside a claim of the
+	 * same owner; otherwise a player only where PvP is on, anything else that is not a monster only where visitors may
+	 * do damages. Dispensers two blocks or more outside a claim used to shoot arrows and potions into it freely.
+	 *
+	 * @param source the block that shot
+	 * @param target what is hit
+	 * @return true if the hit may happen
+	 */
+	private boolean blockShotAllowed(BlockProjectileSource source, Entity target) {
+		if (target instanceof Monster) return true;
+		Claim claim = instance.getMain().getClaim(SafeChunk.of(target.getLocation()));
+		if (claim == null) return true;
+		Claim from = instance.getMain().getClaim(SafeChunk.of(source.getBlock()));
+		if (from != null && from.getUUID().equals(claim.getUUID())) return true;
+		if (target instanceof Player) return claim.getPermission("Pvp", "Natural");
+		return claim.getPermission("Damages", "Visitors");
+	}
+
+	/**
+	 * Arrows and other projectiles shot by a dispenser from outside a claim (see {@link #blockShotAllowed}).
+	 *
+	 * @param event the damage event
+	 */
+	@EventHandler(ignoreCancelled = true)
+	public void onBlockShotDamage(EntityDamageByEntityEvent event) {
+		if (!(event.getDamager() instanceof Projectile projectile)) return;
+		if (!(projectile.getShooter() instanceof BlockProjectileSource source)) return;
+		if (!blockShotAllowed(source, event.getEntity())) event.setCancelled(true);
+	}
+
+	/**
+	 * Harmful splash potions shot by a dispenser from outside a claim (see {@link #blockShotAllowed}).
+	 *
+	 * @param event the potion splash event
+	 */
+	@EventHandler(ignoreCancelled = true)
+	public void onBlockShotPotion(PotionSplashEvent event) {
+		ThrownPotion thrownPotion = event.getPotion();
+		if (!(thrownPotion.getShooter() instanceof BlockProjectileSource source)) return;
+		if (!isHarmful(thrownPotion.getEffects())) return;
+		for (LivingEntity entity : event.getAffectedEntities()) {
+			if (!blockShotAllowed(source, entity)) event.setIntensity(entity, 0.0);
+		}
+	}
+
+	/**
 	 * A lingering potion's cloud thrown by a player: each time it applies, the other players standing where PvP is off
 	 * are left out (the splash event only covers the throw itself).
 	 * 
@@ -255,6 +301,13 @@ public class ClaimEvents implements Listener {
 	@EventHandler
 	public void onCloudApply(AreaEffectCloudApplyEvent event) {
 		AreaEffectCloud cloud = event.getEntity();
+		if (cloud.getSource() instanceof BlockProjectileSource source) {
+			// A dispenser's lingering potion: the same rule as its splash potions
+			if (!event.getAffectedEntities().isEmpty() && isHarmful(cloudEffects(cloud))) {
+				event.getAffectedEntities().removeIf(entity -> !blockShotAllowed(source, entity));
+			}
+			return;
+		}
 		if (!(cloud.getSource() instanceof Player thrower)) return;
 		if (thrower.hasPermission("scs.bypass")) return;
 		if (event.getAffectedEntities().isEmpty() || !isHarmful(cloudEffects(cloud))) return;
