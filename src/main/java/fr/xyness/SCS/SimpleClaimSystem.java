@@ -1186,7 +1186,7 @@ public class SimpleClaimSystem extends JavaPlugin {
     	}
         try {
             HikariConfig configH = new HikariConfig();
-            configH.setJdbcUrl("jdbc:sqlite:plugins/SimpleClaimSystem/storage.db");
+            configH.setJdbcUrl("jdbc:sqlite:" + new File(getDataFolder(), "storage.db").getAbsolutePath());
             configH.addDataSourceProperty("cachePrepStmts", "true");
             configH.addDataSourceProperty("prepStmtCacheSize", "250");
             configH.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
@@ -1238,7 +1238,7 @@ public class SimpleClaimSystem extends JavaPlugin {
         }
         
         // Check new DB
-        String databasePath = "plugins/SimpleClaimSystem/claims.db";
+        String databasePath = new File(getDataFolder(), "claims.db").getPath();
         File databaseFile = new File(databasePath);
 
         if (databaseFile.exists()) {

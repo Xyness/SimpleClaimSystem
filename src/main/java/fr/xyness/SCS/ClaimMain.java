@@ -1634,7 +1634,7 @@ public class ClaimMain {
     	
     	instance.info("Starting the conversion.");
         HikariConfig localConfig = new HikariConfig();
-        localConfig.setJdbcUrl("jdbc:sqlite:plugins/SimpleClaimSystem/claims.db");
+        localConfig.setJdbcUrl("jdbc:sqlite:" + new File(instance.getDataFolder(), "claims.db").getAbsolutePath());
         localConfig.addDataSourceProperty("busy_timeout", "5000"); // Set busy timeout to 5 seconds
 
         int[] count = {0};
@@ -1762,7 +1762,7 @@ public class ClaimMain {
                     }
 
                     // Delete the database file
-                    File dbFile = new File("plugins/SimpleClaimSystem/claims.db");
+                    File dbFile = new File(instance.getDataFolder(), "claims.db");
                     if (dbFile.exists()) {
                         boolean isDeleted = dbFile.delete();
                         if (isDeleted) {
@@ -1938,7 +1938,7 @@ public class ClaimMain {
      */
     public void importFromXClaims(CommandSender sender) {
     	instance.executeAsync(() -> {
-    		File file = new File("plugins/SimpleClaimSystem/xclaims.yml");
+    		File file = new File(instance.getDataFolder(), "xclaims.yml");
     		int[] i = {0};
     		
     		FileConfiguration config = YamlConfiguration.loadConfiguration(file);

@@ -153,7 +153,7 @@ public class ScsCommand implements CommandExecutor, TabCompleter {
     		return;
     	}
     	if(args[0].equalsIgnoreCase("import-xclaims")) {
-    		File file = new File("plugins/SimpleClaimSystem/xclaims.yml");
+    		File file = new File(instance.getDataFolder(), "xclaims.yml");
     		if(!file.exists()) {
     			sender.sendMessage(instance.getLanguage().getMessage("xclaims-needed"));
     			return;
