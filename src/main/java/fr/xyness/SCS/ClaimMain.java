@@ -219,6 +219,7 @@ public class ClaimMain {
      */
     public void clearDataForPlayer(Player player) {
     	playerLocations.remove(player);
+    	pendingPurchases.remove(player.getUniqueId());
     	BukkitTask task = activeTasks.remove(player);
     	if (task != null) task.cancel();
     	if(instance.isFolia()) {
@@ -4704,6 +4705,66 @@ public class ClaimMain {
      * @param onBought what to do on the buyer's thread once the claim is theirs (may be null)
      */
     public void buyClaim(Player player, Claim claim, Runnable onBought) {
+    	buyClaim(player, claim, claim.getPrice(), onBought);
+    }
+
+    /** A purchase waiting for its confirmation: the claim and the price it was shown at. */
+    private record PendingPurchase(Claim claim, long price, long expires) {}
+
+    /** The purchases waiting for their confirmation, by buyer. */
+    private final Map<UUID, PendingPurchase> pendingPurchases = new ConcurrentHashMap<>();
+
+    /**
+     * The confirmation step of a purchase: the first call shows the claim, its price and what the buyer gets, and
+     * remembers that price; a second call for the same claim within 30 seconds answers that price, and the
+     * purchase goes on at that price only.
+     *
+     * @param player the buyer
+     * @param claim the claim
+     * @param messageKey the message that asks for the confirmation
+     * @return the price confirmed, or -1 if the confirmation was just asked for
+     */
+    public long confirmPurchase(Player player, Claim claim, String messageKey) {
+    	long now = System.currentTimeMillis();
+    	PendingPurchase pending = pendingPurchases.get(player.getUniqueId());
+    	if (pending != null && pending.claim() == claim && pending.expires() >= now) {
+    		pendingPurchases.remove(player.getUniqueId());
+    		return pending.price();
+    	}
+    	long price = claim.getPrice();
+    	pendingPurchases.put(player.getUniqueId(), new PendingPurchase(claim, price, now + 30000));
+    	player.sendMessage(instance.getLanguage().getMessage(messageKey)
+    			.replace("%name%", claim.getName())
+    			.replace("%owner%", claim.getOwner().equals("*") ? "protected areas" : claim.getOwner())
+    			.replace("%chunks%", getNumberSeparate(String.valueOf(claim.getChunks().size())))
+    			.replace("%price%", getPrice(price))
+    			.replace("%money-symbol%", instance.getLanguage().getMessage("money-symbol")));
+    	return -1;
+    }
+
+    /**
+     * Forgets a player's purchase waiting for its confirmation (they left).
+     *
+     * @param playerId the player
+     */
+    public void forgetPendingPurchase(UUID playerId) {
+    	pendingPurchases.remove(playerId);
+    }
+
+    /**
+     * A player buys a claim that is for sale, at the price they were shown: if the seller changed it since, nothing
+     * is bought. See {@link #buyClaim(Player, Claim, Runnable)}.
+     *
+     * @param player the buyer
+     * @param claim the claim
+     * @param shownPrice the price the buyer agreed to
+     * @param onBought what to do on the buyer's thread once the claim is theirs (may be null)
+     */
+    public void buyClaim(Player player, Claim claim, long shownPrice, Runnable onBought) {
+    	if (claim.getPrice() != shownPrice) {
+    		player.sendMessage(instance.getLanguage().getMessage("buy-price-changed"));
+    		return;
+    	}
     	if (!salesInProgress.add(claim)) {
     		player.sendMessage(instance.getLanguage().getMessage("claim-is-not-in-sale"));
     		return;

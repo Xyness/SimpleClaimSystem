@@ -1023,4 +1023,7 @@ transfer-source-unreadable: "§cTransfer refused: the local file storage.db coul
 transfer-done: "§a%claims% claims and %players% players copied to the MySQL database, reloading.."
 claims-locked-admin: "§c[SimpleClaimSystem] The claims could not be read from the database: every chunk is protected and nothing can be claimed until they are (see the console)."
 claims-unreadable-admin: "§c[SimpleClaimSystem] %count% claims could not be read: their chunks are protected, but they cannot be used until their rows are fixed (see the console)."
+buy-confirm: "§eThe claim §f%name%§e of §f%owner%§e (%chunks% chunks) costs §f%price%%money-symbol%§e. You get it without its members, bans and settings. Type §f/claim buy§e again within 30 seconds to buy it."
+buy-confirm-gui: "§eThe claim §f%name%§e of §f%owner%§e (%chunks% chunks) costs §f%price%%money-symbol%§e. You get it without its members, bans and settings. Shift-click it again within 30 seconds to buy it."
+buy-price-changed: "§cThe price of this claim changed since it was shown to you: nothing was bought."
 

@@ -1066,8 +1066,12 @@ public class ClaimGuiEvents implements Listener {
                         			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("cannot-claim-because-claim-near")));
                         			return;
                         		}
-                        		// Money first with its answer checked, one purchase at a time, handed over only if still for sale
-                        		instance.getMain().buyClaim(player, claim, () -> player.closeInventory());
+                        		// Asked once (a second shift-click), then bought at the price shown: money first with its
+                        		// answer checked, one purchase at a time, handed over only if still for sale
+                        		instance.executeEntitySync(player, () -> {
+                        			long shown = instance.getMain().confirmPurchase(player, claim, "buy-confirm-gui");
+                        			if (shown >= 0) instance.getMain().buyClaim(player, claim, shown, () -> player.closeInventory());
+                        		});
                         	})
                             .exceptionally(ex -> {
                                 instance.getLogger().severe("Async GUI operation failed: " + ex.getMessage());

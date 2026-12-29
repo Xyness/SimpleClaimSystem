@@ -2072,8 +2072,12 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
                 			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("cannot-claim-because-claim-near")));
                 			return;
                 		}
-                		// Money first with its answer checked, one purchase at a time, handed over only if still for sale
-                		instance.getMain().buyClaim(player, claim, null);
+                		// Asked once, then bought at the price shown: money first with its answer checked, one
+                		// purchase at a time, handed over only if still for sale
+                		instance.executeEntitySync(player, () -> {
+                			long shown = instance.getMain().confirmPurchase(player, claim, "buy-confirm");
+                			if (shown >= 0) instance.getMain().buyClaim(player, claim, shown, null);
+                		});
                 	})
                     .exceptionally(ex -> {
                         instance.getLogger().severe("Async claim operation failed: " + ex.getMessage());
