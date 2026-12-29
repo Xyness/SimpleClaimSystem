@@ -892,21 +892,9 @@ public class ClaimGuiEvents implements Listener {
             	if (!instance.getPlayerMain().checkPermPlayer(player, "scs.command.unclaim")) return;
             	Claim claim = cPlayer.getMapClaim(clickedSlot);
             	if (claim == null || !ownsOrClose(player, claim)) return;
-            	instance.getMain().deleteClaim(claim)
-            		.thenAccept(success -> {
-            			if (success) {
-            				instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("territory-delete-success")));
-                        	int page = cPlayer.getGuiPage();
-                            new ClaimListGui(player,page,cPlayer.getFilter(),instance);
-            			} else {
-            				instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("error")));
-            			}
-            		})
-                    .exceptionally(ex -> {
-                        instance.getLogger().severe("Async GUI operation failed: " + ex.getMessage());
-                        ex.printStackTrace();
-                        return null;
-                    });
+            	// Never deleted by a single click: the unclaim confirmation menu first, whatever claim-confirmation says
+            	UnclaimCommand.isOnDelete.put(player, claim.getName());
+            	new UnclaimConfirmationGui(player, instance);
 	        	return;
             }
         }

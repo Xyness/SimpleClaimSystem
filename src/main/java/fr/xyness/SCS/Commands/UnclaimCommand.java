@@ -115,10 +115,11 @@ public class UnclaimCommand implements CommandExecutor, TabCompleter {
                 	player.sendMessage(instance.getLanguage().getMessage("player-has-no-claim"));
                     return false;
                 }
-                if (instance.getSettings().getBooleanSetting("claim-confirmation")) {
-                    if (isOnDelete.containsKey(player)) {
-                        isOnDelete.remove(player);
-                        instance.getMain().deleteAllClaims(playerName)
+                // All of a player's claims are never deleted without the confirmation menu, whatever
+                // claim-confirmation says (it used to be one command away)
+                if ("*".equals(isOnDelete.get(player))) {
+                    isOnDelete.remove(player);
+                    instance.getMain().deleteAllClaims(player.getUniqueId())
 	                    	.thenAccept(success -> {
 	                    		if (success) {
 	                    			player.sendMessage(instance.getLanguage().getMessage("territory-delete-success"));
@@ -131,30 +132,15 @@ public class UnclaimCommand implements CommandExecutor, TabCompleter {
 	                            ex.printStackTrace();
 	                            return null;
 	                        });
-                    } else {
-                        isOnDelete.put(player,"*");
-                        if(instance.getSettings().getBooleanSetting("floodgate")) {
-                        	if(FloodgateApi.getInstance().isFloodgatePlayer(player.getUniqueId())) {
-                        		new BUnclaimConfirmationGui(player,instance);
-                        		return true;
-                        	}
-                        }
-                        new UnclaimConfirmationGui(player,instance);
-                    }
                 } else {
-                    instance.getMain().deleteAllClaims(playerName)
-                	.thenAccept(success -> {
-                		if (success) {
-                			player.sendMessage(instance.getLanguage().getMessage("territory-delete-success"));
-                		} else {
-                			player.sendMessage(instance.getLanguage().getMessage("error"));
-                		}
-                	})
-                    .exceptionally(ex -> {
-                        instance.getLogger().severe("Async unclaim operation failed: " + ex.getMessage());
-                        ex.printStackTrace();
-                        return null;
-                    });
+                    isOnDelete.put(player,"*");
+                    if(instance.getSettings().getBooleanSetting("floodgate")) {
+                    	if(FloodgateApi.getInstance().isFloodgatePlayer(player.getUniqueId())) {
+                    		new BUnclaimConfirmationGui(player,instance);
+                    		return true;
+                    	}
+                    }
+                    new UnclaimConfirmationGui(player,instance);
                 }
                 return true;
             }
@@ -164,7 +150,7 @@ public class UnclaimCommand implements CommandExecutor, TabCompleter {
                 return false;
             }
             if (instance.getSettings().getBooleanSetting("claim-confirmation")) {
-                if (isOnDelete.containsKey(player)) {
+                if (claim.getName().equals(isOnDelete.get(player))) {
                     isOnDelete.remove(player);
                     instance.getMain().deleteClaim(claim)
     	            	.thenAccept(success -> {
@@ -240,7 +226,7 @@ public class UnclaimCommand implements CommandExecutor, TabCompleter {
         }
         
         if (instance.getSettings().getBooleanSetting("claim-confirmation")) {
-            if (isOnDelete.containsKey(player)) {
+            if (claim.getName().equals(isOnDelete.get(player))) {
                 isOnDelete.remove(player);
                 instance.getMain().deleteClaim(claim)
 	            	.thenAccept(success -> {
