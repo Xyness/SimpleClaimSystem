@@ -1730,6 +1730,12 @@ public class SimpleClaimSystem extends JavaPlugin {
             claimPurgeInstance = null;
         }
         if (!"true".equals(enabled)) return;
+        // On by default before 1.13.7: said once at each start, as it deletes claims for good
+        info(ChatColor.YELLOW + "Auto-purge is on: the claims of players who have not joined this server for " + getConfig().getString("auto-purge-time-without-login")
+        		+ " are deleted (a copy is made first with the local database). Set auto-purge: false in config.yml to keep them.");
+        if ("true".equalsIgnoreCase(getConfig().getString("database"))) {
+        	info(ChatColor.YELLOW + "With a MySQL database shared by several servers, the last login is this server's own: a player who plays only on another server counts as away here.");
+        }
         String checking = getConfig().getString("auto-purge-checking");
         claimSettingsInstance.addSetting("auto-purge-checking", checking);
         int minutes = ClaimPurge.checkIntervalMinutes(checking);

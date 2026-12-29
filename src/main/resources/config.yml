@@ -46,7 +46,8 @@ world-aliases:
 # Autopurge claims
 # auto-purge-checking is how often the plugin purges the claims: a number of minutes (60) or a duration (30m, 12h, 1d, 1w)
 # auto-purge-time-without-login accepts this format : 5s, 5m, 5h, 5d, 5w (5 is for example)
-auto-purge: true
+# A purge deletes claims for good; with the local database a copy is made first in the backups folder
+auto-purge: false
 auto-purge-checking: 60
 auto-purge-time-without-login: 14d
 
