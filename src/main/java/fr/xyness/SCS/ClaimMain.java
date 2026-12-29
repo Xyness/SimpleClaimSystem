@@ -2311,7 +2311,7 @@ public class ClaimMain {
     }
 
     /**
-     * A claim of the server that allows nothing to anyone without a bypass, and that no owner list holds: the
+     * A claim of the server that allows nothing but entering to anyone without a bypass, and that no owner list holds: the
      * claim every chunk belongs to while the claims are locked, or the one that keeps the chunks of an unreadable
      * claim protected.
      *
@@ -2322,7 +2322,8 @@ public class ClaimMain {
     	Map<String, LinkedHashMap<String, Boolean>> perms = new HashMap<>();
     	instance.getSettings().getDefaultValues().forEach((role, values) -> {
     		LinkedHashMap<String, Boolean> none = new LinkedHashMap<>();
-    		values.keySet().forEach(k -> none.put(k, false));
+    		// Players may still walk in (a locked server where nobody can move helps nobody); nothing else
+    		values.keySet().forEach(k -> none.put(k, k.equals("Enter")));
     		perms.put(role, none);
     	});
     	return new Claim(SERVER_UUID, new CustomSet<>(), "*", new CustomSet<>(), null, name, "", perms, false, 0, new CustomSet<>(), 0);
