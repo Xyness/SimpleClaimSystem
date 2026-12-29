@@ -539,11 +539,14 @@ public class ClaimGuiEvents implements Listener {
                 	instance.getMain().updatePerm(claim, action, false, role)
                 		.thenAccept(success -> {
                 			if (success) {
-                            	meta.setDisplayName(title.replace(instance.getLanguage().getMessage("status-enabled"), instance.getLanguage().getMessage("status-disabled")));
-                            	lore.remove(lore.size()-1);
-                            	lore.add(instance.getLanguage().getMessage("choice-disabled"));
-                            	meta.setLore(lore);
-                            	clickedItem.setItemMeta(meta);
+                            	// The menu's item, changed on the player's thread
+                            	instance.executeEntitySync(player, () -> {
+	                            	meta.setDisplayName(title.replace(instance.getLanguage().getMessage("status-enabled"), instance.getLanguage().getMessage("status-disabled")));
+	                            	lore.remove(lore.size()-1);
+	                            	lore.add(instance.getLanguage().getMessage("choice-disabled"));
+	                            	meta.setLore(lore);
+	                            	clickedItem.setItemMeta(meta);
+                            	});
                 			} else {
                 				instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("error")));
                 			}
@@ -558,11 +561,14 @@ public class ClaimGuiEvents implements Listener {
                 instance.getMain().updatePerm(claim, action, true, role)
                 	.thenAccept(success -> {
                 		if (success) {
-                        	meta.setDisplayName(title.replace(instance.getLanguage().getMessage("status-disabled"), instance.getLanguage().getMessage("status-enabled")));
-                        	lore.remove(lore.size()-1);
-                        	lore.add(instance.getLanguage().getMessage("choice-enabled"));
-                        	meta.setLore(lore);
-                        	clickedItem.setItemMeta(meta);
+                        	// The menu's item, changed on the player's thread
+                        	instance.executeEntitySync(player, () -> {
+	                        	meta.setDisplayName(title.replace(instance.getLanguage().getMessage("status-disabled"), instance.getLanguage().getMessage("status-enabled")));
+	                        	lore.remove(lore.size()-1);
+	                        	lore.add(instance.getLanguage().getMessage("choice-enabled"));
+	                        	meta.setLore(lore);
+	                        	clickedItem.setItemMeta(meta);
+                        	});
                 		} else {
                 			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("error")));
                 		}
@@ -1368,11 +1374,14 @@ public class ClaimGuiEvents implements Listener {
                 	instance.getMain().updatePerm(claim, action, false, role)
                 		.thenAccept(success -> {
                 			if (success) {
-                            	meta.setDisplayName(title.replace(instance.getLanguage().getMessage("status-enabled"), instance.getLanguage().getMessage("status-disabled")));
-                            	lore.remove(lore.size()-1);
-                            	lore.add(instance.getLanguage().getMessage("choice-disabled"));
-                            	meta.setLore(lore);
-                            	clickedItem.setItemMeta(meta);
+                            	// The menu's item, changed on the player's thread
+                            	instance.executeEntitySync(player, () -> {
+	                            	meta.setDisplayName(title.replace(instance.getLanguage().getMessage("status-enabled"), instance.getLanguage().getMessage("status-disabled")));
+	                            	lore.remove(lore.size()-1);
+	                            	lore.add(instance.getLanguage().getMessage("choice-disabled"));
+	                            	meta.setLore(lore);
+	                            	clickedItem.setItemMeta(meta);
+                            	});
                 			} else {
                 				instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("error")));
                 			}
@@ -1387,11 +1396,14 @@ public class ClaimGuiEvents implements Listener {
                 instance.getMain().updatePerm(claim, action, true, role)
                 	.thenAccept(success -> {
                 		if (success) {
-                        	meta.setDisplayName(title.replace(instance.getLanguage().getMessage("status-disabled"), instance.getLanguage().getMessage("status-enabled")));
-                        	lore.remove(lore.size()-1);
-                        	lore.add(instance.getLanguage().getMessage("choice-enabled"));
-                        	meta.setLore(lore);
-                        	clickedItem.setItemMeta(meta);
+                        	// The menu's item, changed on the player's thread
+                        	instance.executeEntitySync(player, () -> {
+	                        	meta.setDisplayName(title.replace(instance.getLanguage().getMessage("status-disabled"), instance.getLanguage().getMessage("status-enabled")));
+	                        	lore.remove(lore.size()-1);
+	                        	lore.add(instance.getLanguage().getMessage("choice-enabled"));
+	                        	meta.setLore(lore);
+	                        	clickedItem.setItemMeta(meta);
+                        	});
                 		} else {
                 			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("error")));
                 		}

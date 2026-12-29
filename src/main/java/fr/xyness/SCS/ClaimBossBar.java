@@ -73,7 +73,9 @@ public class ClaimBossBar {
      */
     public void activeBossBar(Player player, Chunk chunk) {
         if (player == null) return;
-        instance.executeAsync(() -> {
+        // On the player's own thread: the title goes through PlaceholderAPI, whose expansions are rarely made for
+        // other threads, and the boss bar is the player's
+        instance.executeEntitySync(player, () -> {
         	BossBar b = checkBossBar(player);
 
             if (!instance.getSettings().getBooleanSetting("bossbar")) {

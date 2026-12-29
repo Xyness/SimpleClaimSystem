@@ -1375,7 +1375,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             }
             // Check if there is chunk near
             instance.getMain().isAreaClaimFree(chunk, cPlayer.getClaimDistance(), player.getUniqueId())
-            	.thenAccept(successs -> {
+            	.thenAccept(successs -> instance.executeEntitySync(player, () -> {
             		if (successs) {
             			if (instance.getSettings().getBooleanSetting("claim-confirmation")) {
                         	if(isOnAdd.containsKey(player)) {
@@ -1402,7 +1402,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("cannot-claim-because-claim-near")));
                     	return;
             		}
-            	})
+            	}))
                 .exceptionally(ex -> {
                     instance.getLogger().severe("Async claim operation failed: " + ex.getMessage());
                     ex.printStackTrace();
@@ -2491,7 +2491,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
 	            
 	            // Check if there is chunk near
 	            instance.getMain().isAreaClaimFree(center, cPlayer.getClaimDistance()+radius, player.getUniqueId())
-	            	.thenAccept(successs -> {
+	            	.thenAccept(successs -> instance.executeEntitySync(player, () -> {
 	            		if (successs) {
 	            			// Check if player can claim
 	        	            if (!cPlayer.canClaim()) {
@@ -2549,7 +2549,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
 	            			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("cannot-claim-because-claim-near")));
 	    	            	return;
 	            		}
-	            	})
+	            	}))
 	                .exceptionally(ex -> {
 	                    instance.getLogger().severe("Async claim operation failed: " + ex.getMessage());
 	                    ex.printStackTrace();
@@ -2617,7 +2617,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             
             // Check if there is chunk near
             instance.getMain().isAreaClaimFree(chunk, cPlayer.getClaimDistance(), player.getUniqueId())
-            	.thenAccept(successs -> {
+            	.thenAccept(successs -> instance.executeEntitySync(player, () -> {
             		if (successs) {
             			// Check if the player can claim
                         if (!cPlayer.canClaim()) {
@@ -2663,7 +2663,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
             			instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("cannot-claim-because-claim-near")));
                     	return;
             		}
-            	})
+            	}))
                 .exceptionally(ex -> {
                     instance.getLogger().severe("Async claim operation failed: " + ex.getMessage());
                     ex.printStackTrace();
@@ -2674,7 +2674,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
         
         // Check if there is chunk near
         instance.getMain().isAreaClaimFree(chunk, cPlayer.getClaimDistance(), player.getUniqueId())
-        		.thenAccept(successs -> {
+        		.thenAccept(successs -> instance.executeEntitySync(player, () -> {
         			if (successs) {
         		        // Check if the player can claim
         		        if (!cPlayer.canClaim()) {
@@ -2708,7 +2708,7 @@ public class ClaimCommand implements CommandExecutor, TabCompleter {
         				instance.executeEntitySync(player, () -> player.sendMessage(instance.getLanguage().getMessage("cannot-claim-because-claim-near")));
         	        	return;
         			}
-        		})
+        		}))
 				.exceptionally(ex -> {
 				    instance.getLogger().severe("Async claim operation failed: " + ex.getMessage());
 				    ex.printStackTrace();
