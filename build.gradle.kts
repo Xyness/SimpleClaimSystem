@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "fr.xyness"
-version = "1.14.2"
+version = "1.14.3"
 
 java {
     toolchain {
