@@ -1912,28 +1912,52 @@ public class SimpleClaimSystem extends JavaPlugin {
      * @return The update message.
      */
     public String checkForUpdates() {
+        try {
+            String response = fetchLatestVersion();
+            if (fr.xyness.SCS.Utils.Versions.isNewer(response, Version)) {
+                updateMessage = "§4[SCS] §cUpdate available : §l" + response + " §7(You have "+Version+")";
+                isUpdateAvailable = true;
+                return "§cUpdate available : §4"+response;
+            } else {
+                isUpdateAvailable = false;
+                return "You are using the latest version";
+            }
+        } catch (Exception e) {
+            return "Error when checking new update";
+        }
+    }
+
+    /**
+     * Reads the latest version from celestis.dev. The file is YAML (a {@code version:} key, with the
+     * date and the update notes); a body that is only the version number on its first line is read too.
+     *
+     * @return The latest version.
+     * @throws Exception When the file cannot be read or holds no version.
+     */
+    private String fetchLatestVersion() throws Exception {
         HttpURLConnection connection = null;
         try {
-        	URI uri = URI.create("https://raw.githubusercontent.com/Xyness/SimpleClaimSystem/main/version.yml");
+            URI uri = URI.create("https://celestis.dev/versions/simpleclaimsystem.yml");
             URL url = uri.toURL();
             connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(5000);
             connection.setReadTimeout(5000);
 
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream()))) {
-                String response = reader.readLine();
-                if (fr.xyness.SCS.Utils.Versions.isNewer(response, Version)) {
-                    updateMessage = "§4[SCS] §cUpdate available : §l" + response + " §7(You have "+Version+")";
-                    isUpdateAvailable = true;
-                    return "§cUpdate available : §4"+response;
-                } else {
-                    isUpdateAvailable = false;
-                    return "You are using the latest version";
+            String firstLine = null;
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    String trimmed = line.trim();
+                    if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+                    if (trimmed.startsWith("version:")) {
+                        return trimmed.substring("version:".length()).trim().replaceAll("^[\"']|[\"']$", "");
+                    }
+                    if (firstLine == null) firstLine = trimmed;
                 }
             }
-        } catch (Exception e) {
-            return "Error when checking new update";
+            if (firstLine != null && !firstLine.contains(":")) return firstLine;
+            throw new IllegalStateException("No version in the update file");
         } finally {
             if (connection != null) connection.disconnect();
         }
@@ -1945,33 +1969,7 @@ public class SimpleClaimSystem extends JavaPlugin {
      * @return The update message.
      */
     public CompletableFuture<String> checkForUpdatesAsync() {
-        return supplyAsync(() -> {
-            HttpURLConnection connection = null;
-            try {
-                URI uri = URI.create("https://raw.githubusercontent.com/Xyness/SimpleClaimSystem/main/version.yml");
-                URL url = uri.toURL();
-                connection = (HttpURLConnection) url.openConnection();
-                connection.setRequestMethod("GET");
-                connection.setConnectTimeout(5000);
-                connection.setReadTimeout(5000);
-
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream()))) {
-                    String response = reader.readLine();
-                    if (fr.xyness.SCS.Utils.Versions.isNewer(response, Version)) {
-                        updateMessage = "§4[SCS] §cUpdate available : §l" + response + " §7(You have "+Version+")";
-                        isUpdateAvailable = true;
-                        return "§cUpdate available : §4" + response;
-                    } else {
-                        isUpdateAvailable = false;
-                        return "You are using the latest version";
-                    }
-                }
-            } catch (Exception e) {
-                return "Error when checking new update";
-            } finally {
-                if (connection != null) connection.disconnect();
-            }
-        });
+        return supplyAsync(this::checkForUpdates);
     }
     
     /**
